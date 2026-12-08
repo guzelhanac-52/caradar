@@ -79,6 +79,13 @@
     <div class="types" id="types"></div>
     <div class="row" id="rLimit"><label for="iLimit">Hız sınırı</label><input class="in num" id="iLimit" type="number" inputmode="numeric" min="10" max="150" step="10" placeholder="km/s"></div>
     <input class="in" id="iNote" maxlength="80" placeholder="Not (isteğe bağlı), ör. köprü çıkışı, sağ şerit">
+    <div id="rSign" hidden>
+      <div class="sgprev" id="sgPrev"></div>
+      <div class="row"><label>Renk</label><div class="seg sgcol" id="sgCol"></div></div>
+      <div class="sgrows" id="sgRows"></div>
+      <label class="sglab">Hangi yöne giderken görünsün? (ekrandaki haritaya göre)</label>
+      <div class="sgdir" id="sgDir"><button type="button" data-a="live">Şu an gittiğim yön</button><button type="button" data-a="0" aria-label="Yukarı">↑</button><button type="button" data-a="90" aria-label="Sağa">→</button><button type="button" data-a="180" aria-label="Aşağı">↓</button><button type="button" data-a="270" aria-label="Sola">←</button><button type="button" data-a="x">İki yönde</button></div>
+    </div>
     <label class="chk" id="rDir"><input type="checkbox" id="iDir"> <span id="dirTxt">Sadece bu yönde uyar</span></label>
     <div class="row"><button type="button" class="btn del" id="aDel" hidden>Sil</button><button type="button" class="btn grow" id="aCancel">Vazgeç</button><button class="btn pri grow" id="aSave">Kaydet</button></div>
   </form>

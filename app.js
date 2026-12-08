@@ -66,6 +66,25 @@ const SHAPES = {
 const SIGN_FILES = ["yaya", "kasis"];
 const fileIcon = n => `<svg viewBox="0 0 40 40"><image href="icons/signs/${n}.png" x="0" y="0" width="40" height="40" preserveAspectRatio="xMidYMid meet"/></svg>`;
 for (const n of SIGN_FILES) IC[n] = fileIcon(n);
+/* Yön tabelası: yeşil (otoyol), mavi (şehirlerarası), beyaz (şehir içi); her satır: yer adı + ok */
+const SGCOL = { g: { bg: "#0f7a46", fg: "#fff", ad: "Yeşil (otoyol)" }, b: { bg: "#1d5bb8", fg: "#fff", ad: "Mavi (şehirlerarası)" }, w: { bg: "#fff", fg: "#111", ad: "Beyaz (şehir içi)" } };
+const SGARR = { u: { ad: "Düz", sa: "düz", r: 0 }, ul: { ad: "Sol çapraz", sa: "sol çapraz", r: -45 }, l: { ad: "Sola", sa: "sola", r: -90 }, ur: { ad: "Sağ çapraz", sa: "sağ çapraz", r: 45 }, r: { ad: "Sağa", sa: "sağa", r: 90 } };
+const sgArrow = (a, x, y, sz, col) => `<g transform="translate(${x} ${y}) rotate(${(SGARR[a] || SGARR.u).r}) scale(${sz / 24})"><path d="M0-11 9-1H3.5V11h-7V-1H-9z" fill="${col}"/></g>`;
+function signSvg(sg, wMin) {
+  const c = SGCOL[sg.c] || SGCOL.g, rows = (sg.r || []).filter(r => r && r.t).slice(0, 4);
+  if (!rows.length) rows.push({ t: "?", a: "u" });
+  const H = 40, w = Math.max(wMin || 220, 70 + Math.max(...rows.map(r => r.t.length)) * 15), h = rows.length * H + 12;
+  const body = rows.map((r, i) => { const y = 6 + i * H + H / 2, right = r.a === "r" || r.a === "ur";
+    return (i ? `<path d="M10 ${6 + i * H}H${w - 10}" stroke="${c.fg}" stroke-opacity=".5" stroke-width="1.5"/>` : "")
+      + sgArrow(r.a, right ? w - 28 : 28, y, 26, c.fg)
+      + `<text x="${right ? 16 : 52}" y="${y + 8}" font-size="23" font-weight="700" font-family="Arial,Helvetica,sans-serif" fill="${c.fg}">${esc(r.t)}</text>`; }).join("");
+  return `<svg viewBox="0 0 ${w} ${h}" class="sign-sv"><rect x="1.5" y="1.5" width="${w - 3}" height="${h - 3}" rx="8" fill="${c.bg}" stroke="${sg.c === "w" ? "#111" : "#fff"}" stroke-width="3"/>${body}</svg>`;
+}
+const signMini = sg => { const c = SGCOL[(sg && sg.c) || "g"] || SGCOL.g, r = (sg && sg.r && sg.r[0]) || { a: "u" };
+  return `<svg viewBox="0 0 40 40"><rect x="1.5" y="5" width="37" height="30" rx="4" fill="${c.bg}" stroke="${sg && sg.c === "w" ? "#111" : "#fff"}" stroke-width="2"/>${sgArrow(r.a, 11, 20, 15, c.fg)}<path d="M20 15.5h13M20 20h11M20 24.5h13" stroke="${c.fg}" stroke-width="2.4" stroke-linecap="round"/></svg>`; };
+const signSpeech = sg => (sg.r || []).filter(r => r && r.t).map(r => `${r.t} ${(SGARR[r.a] || SGARR.u).sa}`).join(", ");
+IC.yon = signMini({ c: "g", r: [{ a: "r" }] });
+
 const IMG_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 const imgIcon = u => IMG_RE.test(u || "") ? `<svg viewBox="0 0 40 40"><image href="${u}" x="0" y="0" width="40" height="40" preserveAspectRatio="xMidYMid meet"/></svg>` : IC.kaza;
 // Yerleşik türler. say: sesli uyarı mesafeleri (range'den türetilir), hot: tabelanın büyüdüğü mesafe
@@ -82,7 +101,8 @@ const BT = {
   cukur: { ad: "Çukur / bozuk yol", kisa: "Çukur", ses: "çukur", ic: IC.cukur, range: 300 },
   viraj: { ad: "Tehlikeli viraj", kisa: "Viraj", ic: IC.viraj, range: 450, lim: true },
   okul: { ad: "Okul geçidi", kisa: "Okul", ic: IC.okul, range: 450, lim: true },
-  kaza: { ad: "Tehlike", ic: IC.kaza, range: 450 }
+  kaza: { ad: "Tehlike", ic: IC.kaza, range: 450 },
+  yon: { ad: "Yön tabelası", ses: "yön tabelası", ic: IC.yon, range: 500 }
 };
 const OSMT = {
   osmcam: { ad: "Radar (OSM)", ses: "radar", ic: IC.osmRadar, range: 900, say: [600, 250], hot: 400, cam: 1 },
@@ -119,6 +139,7 @@ function icOf(c) {
   const ty = T[c.t]; if (!ty) return IC.kaza;
   if ((c.t === "avgA" || c.t === "avgB") && !ty.custom) return avgIcon(limOf(c), c.t === "avgB");
   if ((c.t === "radar" || c.t === "seyyar") && !ty.custom && c.lim) return radarIcon(c.lim);
+  const sg = c.sign || (c.p && c.p.sign); if (c.t === "yon" && !ty.custom && sg) return signMini(sg);
   return ty.ic;
 }
 const userTypes = () => Object.keys(BT).concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
@@ -212,7 +233,13 @@ function openAdd(ctx) {
   $("iDir").checked = ed ? ed.dir != null : !!canDir;
   $("dirTxt").textContent = ed && ed.dir != null ? "Sadece kaydedildiği yönde uyar" : "Sadece şu anki gidiş yönümde uyar";
   $("aDel").hidden = !ed;
-  const upd = () => { $("rLimit").hidden = !T[sel].lim; $("iLimit").placeholder = sel === "avgA" ? "ör. 90" : "km/s"; };
+  // yön tabelası düzenleyici
+  const sg = (ed && ed.sign) || { c: "g", r: [] };
+  sgState = { c: sg.c || "g", dir: ed ? ed.dir ?? null : (canDir ? Math.round(pos.hdg) : null), live: !ed && !!canDir };
+  for (const b of $("sgCol").children) b.setAttribute("aria-pressed", b.dataset.v === sgState.c);
+  [...$("sgRows").querySelectorAll(".sgrow")].forEach((row, i) => { const r = sg.r[i] || {}; row.querySelector("input").value = r.t || ""; row.querySelector("select").value = r.a || (i ? "r" : "u"); });
+  sgDirUi(); sgPrev();
+  const upd = () => { $("rLimit").hidden = !T[sel].lim; $("iLimit").placeholder = sel === "avgA" ? "ör. 90" : "km/s"; const y = sel === "yon"; $("rSign").hidden = !y; $("rDir").hidden = y || !canDir; };
   upd();
   addCtx.sel = () => sel;
   $("sAdd").hidden = false;
@@ -222,14 +249,46 @@ $("fAdd").onsubmit = e => {
   const t = ctx.sel(); const lim = parseInt($("iLimit").value, 10); const note = $("iNote").value.trim();
   const p = ctx.edit || { id: uid(), lat: +ctx.lat.toFixed(6), lon: +ctx.lon.toFixed(6), at: today() };
   p.t = t; if (T[t].lim && lim > 0) p.lim = Math.min(200, lim); else delete p.lim;
+  if (t === "yon") {
+    const rows = [...$("sgRows").querySelectorAll(".sgrow")].map(r => ({ t: r.querySelector("input").value.trim().slice(0, 24), a: r.querySelector("select").value })).filter(r => r.t);
+    if (!rows.length) { toast("Tabelaya en az bir yer adı yaz."); return; }
+    p.sign = { c: sgState.c, r: rows };
+    if (sgState.dir != null) p.dir = sgState.dir; else delete p.dir;
+  } else delete p.sign;
   if (note) p.note = note; else delete p.note;
-  if ($("iDir").checked && !$("rDir").hidden) { if (p.dir == null && pos && pos.hdg != null) p.dir = Math.round(pos.hdg); } else delete p.dir;
+  if (t === "yon") { /* yön yukarıda ayarlandı */ } else if ($("iDir").checked && !$("rDir").hidden) { if (p.dir == null && pos && pos.hdg != null) p.dir = Math.round(pos.hdg); } else delete p.dir;
   $("sAdd").hidden = true;
   delete p.lat2; delete p.lon2;
   if (!ctx.edit) { fresh.add(p.id); points.push(p); }
   savePoints(); toast(ctx.edit ? "Güncellendi." : `${T[t].kisa || T[t].ad} eklendi.`);
 };
 $("aCancel").onclick = () => { $("sAdd").hidden = true; };
+// Yön tabelası: renk, satırlar ve "hangi yöne giderken görünsün" (ekrandaki oka göre, yola hizalanır)
+let sgState = { c: "g", dir: null };
+function sgCur() { return { c: sgState.c, r: [...$("sgRows").querySelectorAll(".sgrow")].map(r => ({ t: r.querySelector("input").value.trim(), a: r.querySelector("select").value })).filter(r => r.t) }; }
+function sgPrev() { $("sgPrev").innerHTML = signSvg(sgCur(), 200); }
+function sgDirUi() {
+  const d = sgState.dir, sa = d == null ? null : ((d + map.getBearing()) % 360 + 360) % 360;
+  for (const b of $("sgDir").children) { const a = b.dataset.a; b.setAttribute("aria-pressed", a === "x" ? d == null : a === "live" ? !!sgState.live : sa != null && !sgState.live && Math.abs(adiff(sa, +a)) < 45); }
+  $("sgDir").querySelector('[data-a="live"]').hidden = !(pos && pos.hdg != null && pos.spd > 3);
+}
+$("sgCol").innerHTML = Object.entries(SGCOL).map(([k, v]) => `<button type="button" data-v="${k}"><i style="background:${v.bg}"></i>${esc(v.ad.split(" ")[0])}</button>`).join("");
+$("sgCol").onclick = e => { const b = e.target.closest("button"); if (!b) return; sgState.c = b.dataset.v; for (const x of $("sgCol").children) x.setAttribute("aria-pressed", x === b); sgPrev(); };
+$("sgRows").innerHTML = [0, 1, 2].map(i => `<div class="sgrow"><input class="in" maxlength="24" placeholder="${["ör. Ankara", "ör. Konya", "ör. Kızılay"][i]}" aria-label="${i + 1}. satır yer adı"><select class="in" aria-label="${i + 1}. satır ok">${Object.entries(SGARR).map(([k, v]) => `<option value="${k}">${v.ad}</option>`).join("")}</select></div>`).join("");
+$("sgRows").oninput = sgPrev; $("sgRows").onchange = sgPrev;
+$("sgDir").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return; const a = b.dataset.a;
+  sgState.live = false;
+  if (a === "x") sgState.dir = null;
+  else if (a === "live") { sgState.dir = Math.round(pos.hdg); sgState.live = true; }
+  else {
+    let want = ((+a - map.getBearing()) % 360 + 360) % 360; // ekrandaki ok → pusula yönü
+    const c = addCtx && (addCtx.edit || addCtx), m = c && matchRoad(c.lat, c.lon, null);
+    if (m && m.bb != null) { const b1 = m.bb, b2 = (m.bb + 180) % 360; want = Math.abs(adiff(b1, want)) <= Math.abs(adiff(b2, want)) ? b1 : b2; if (Math.abs(adiff(want, ((+a - map.getBearing()) % 360 + 360) % 360)) > 60) want = ((+a - map.getBearing()) % 360 + 360) % 360; }
+    sgState.dir = Math.round(want);
+  }
+  sgDirUi();
+};
 $("aDel").onclick = () => { $("sAdd").hidden = true; if (addCtx && addCtx.edit) removePoint(addCtx.edit.id); };
 
 /* ---------- haritada yer seçme ---------- */
@@ -417,7 +476,8 @@ function speakFor(items, f, roadLim) {
       if (si < ty.say.length - 1 && it.d < ty.say[si + 1]) { spoken.set(key, Date.now()); return; } // sonraki eşiği zaten geçtik
       spoken.set(key, Date.now());
       const r = it.d > 120 ? `${Math.round(it.d / 50) * 50} metre sonra ` : "";
-      let s = r + (ty.ses || ty.ad.toLocaleLowerCase("tr"));
+      const sg = it.c.t === "yon" && it.c.p && it.c.p.sign;
+      let s = r + (sg && signSpeech(sg) ? "yön tabelası: " + signSpeech(sg) : (ty.ses || ty.ad.toLocaleLowerCase("tr")));
       if (it.c.lim) s += `, sınır ${it.c.lim}`;
       const lim = it.c.lim || roadLim; if (ty.cam && lim && f.spd * 3.6 > lim + set.tol) s += ". Yavaşla";
       say(s.charAt(0).toUpperCase() + s.slice(1) + ".");
@@ -685,7 +745,10 @@ function renderHud(f, R, items) {
   // yaklaşılan ilk tabela/uyarı büyür
   let html = navCard() + provCard();
   const bg = top[0] && top[0].ty.hot && top[0].d < top[0].ty.hot ? top[0] : null;
-  if (bg) {
+  if (bg && bg.c.t === "yon" && bg.c.p && bg.c.p.sign && !bg.ty.custom) {
+    html += `<div class="card bigsign"><div class="big-d">${fmtD(bg.d)}</div>${signSvg(bg.c.p.sign)}</div>`;
+    top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
+  } else if (bg) {
     const sub = [bg.c.note || "", bg.c.t === "osmcam" ? "OpenStreetMap" : "", bg.c.t === "avgA" && bg.c.lim ? "Sınır " + bg.c.lim : ""].filter(Boolean).join(" · ");
     html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${icOf(bg.c)}</div>${bg.c.lim && !/^(avg|radar$|seyyar$)/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtD(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
     top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
@@ -784,7 +847,7 @@ function buildNav(rt, dest) {
   const steps = []; let acc = 0;
   for (const leg of rt.legs) for (const st of leg.steps) {
     const mv = st.maneuver || {};
-    steps.push({ s: acc * k, type: mv.type, mod: mv.modifier, exit: mv.exit, name: st.name || "", ref: st.ref || "" });
+    steps.push({ s: acc * k, type: mv.type, mod: mv.modifier, exit: mv.exit, name: st.name || "", ref: st.ref || "", dst: st.destinations || "", exits: st.exits || "" });
     acc += st.distance;
   }
   if (steps.length) steps[steps.length - 1].s = total;
@@ -869,7 +932,7 @@ function navCard() {
   if (nav.offN > 0 && nav.off > 45) return `<div class="card man"><div class="man-ic">${IC.kaza}</div><div><div class="man-d">Rota dışı</div><div class="man-t">${navBusy ? "Yeni rota hesaplanıyor…" : "Rotaya dönülüyor…"}</div></div></div>`;
   const st = nav.next; if (!st) return "";
   const d = st.s - nav.s, road = st.type === "arrive" ? "" : (st.ref && st.name ? st.ref + " · " + st.name : st.name || st.ref);
-  return `<div class="card man"><div class="man-ic">${stepIcon(st)}</div><div><div class="man-d">${fmtD(d)}</div><div class="man-t">${esc(st.type === "arrive" ? "Hedefe varış" : stepText(st))}${road ? `<small>${esc(road)}</small>` : ""}</div>${nav.eta ? `<div class="man-eta">${esc(nav.eta)}</div>` : ""}</div></div>`;
+  return `<div class="card man"><div class="man-ic">${stepIcon(st)}</div><div><div class="man-d">${fmtD(d)}</div><div class="man-t">${esc(st.type === "arrive" ? "Hedefe varış" : stepText(st))}${road ? `<small>${esc(road)}</small>` : ""}${dstChips(st)}</div>${nav.eta ? `<div class="man-eta">${esc(nav.eta)}</div>` : ""}</div></div>`;
 }
 // Varınca üstte "Varış yerine ulaştınız" kartı; Tamam'a basılmazsa 15 sn sonra kendiliğinden kapanır
 let arriveT = null;
@@ -880,6 +943,16 @@ function showArrive(t0) {
 }
 function hideArrive() { clearTimeout(arriveT); $("arrive").hidden = true; }
 $("arrOk").onclick = hideArrive;
+// OSM'de yön levhası bilgisi (destination) varsa dönüş kartında levha gibi gösterilir. "D 200, O-4: Ankara, Konya" biçiminde gelir.
+function dstChips(st) {
+  if (!st.dst && !st.exits) return "";
+  const m = String(st.dst).match(/^([^:]*):\s*(.*)$/), refs = m ? m[1] : "", names = (m ? m[2] : st.dst).split(/\s*[,;]\s*/).filter(Boolean).slice(0, 3);
+  const col = /\bO-?\d|otoyol/i.test(refs + " " + st.ref) ? "g" : "b";
+  let h = `<span class="dst ${col}">`;
+  if (st.exits) h += `<i>Çıkış ${esc(String(st.exits).split(";")[0])}</i>`;
+  for (const r of refs.split(/\s*[,;]\s*/).filter(Boolean).slice(0, 2)) h += `<em>${esc(r)}</em>`;
+  return h + `${esc(names.join(" · "))}</span>`;
+}
 // Navigasyonda alttaki çubuk gizlenir; sağ altta yalnız "Uyarı ekle" ve "Rotayı bitir" kalır
 function setNavMode(on) { document.body.classList.toggle("navmode", on); $("navFab").hidden = !on; if (!on) setAddPop(false); }
 $("fabAdd").onclick = () => setAddPop($("addPop").hidden);
@@ -1162,7 +1235,9 @@ function setAddPop(open) {
   if (open) { renderQuick(); $("addPopH").textContent = pos ? "Bulunduğun yere ekle" : "Türü seç, sonra haritada yerini göster"; }
 }
 const pickPlace = t => startPick("Haritayı kaydır, artı işaretini uyarının yerine getir. (Haritada uzun basmak da olur.)", c => openAdd({ lat: c.lat, lon: c.lng, t }));
-$("addGrid").onclick = e => { const b = e.target.closest("button"); if (!b) return; setAddPop(false); if (pos) quickAdd(b.dataset.t); else pickPlace(b.dataset.t); };
+$("addGrid").onclick = e => { const b = e.target.closest("button"); if (!b) return; setAddPop(false); const t = b.dataset.t;
+  if (t === "yon" && pos) { const q = posView || pos; openAdd({ lat: q.lat, lon: q.lon, t }); return; } // tabelanın yazısı girilsin
+  if (pos) quickAdd(t); else pickPlace(t); };
 $("addPick").onclick = () => { setAddPop(false); pickPlace(); };
 $("bFollow").onclick = () => setFollow(true);
 $("bAdd").onclick = () => setAddPop($("addPop").hidden);
@@ -1185,7 +1260,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.17"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.18"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 $("ver").textContent = VERSION;
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
 renderStatus();
