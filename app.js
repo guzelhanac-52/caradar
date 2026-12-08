@@ -40,6 +40,10 @@ const IC = {
 };
 // Kendi türlerin için hazır tabela şekilleri (içine en çok 4 harf)
 // Ortalama hız tespiti levhası: iki kamera ve ortada senin aracının sınırı. Sonu: kırmızı çizik.
+const lvCam = (x, y) => `<g transform="translate(${x} ${y})"><rect width="9" height="9" rx="1.5" fill="#fff"/><rect x="1.6" y="2.6" width="4.6" height="3.6" rx=".8" fill="#111"/><path d="M6.2 3.6l2-1v3.8l-2-1z" fill="#111"/></g>`;
+const limCirc = (cy, r, lim) => { const n = String(lim); return `<circle cx="20" cy="${cy}" r="${r}" fill="#fff" stroke="#d92d2f" stroke-width="${(r * 0.27).toFixed(1)}"/><text x="20" y="${cy + r * (n.length > 2 ? 0.33 : 0.38)}" font-size="${r * (n.length > 2 ? 0.92 : 1.12)}" font-weight="700" font-family="Arial,Helvetica,sans-serif" text-anchor="middle" fill="#111">${n}</text>`; };
+// Sabit radar levhası: iki kamera, ortada senin aracının sınırı (sınır yoksa EDS levhası)
+const radarIcon = lim => lim ? blueSq(lvCam(3.5, 4) + lvCam(27.5, 4) + limCirc(23.5, 12, lim)) : IC.radar;
 function avgIcon(lim, end) {
   const cam = x => `<g transform="translate(${x} 16)"><rect width="9" height="9" rx="1.5" fill="#fff"/><rect x="1.6" y="2.6" width="4.6" height="3.6" rx=".8" fill="#111"/><path d="M6.2 3.6l2-1v3.8l-2-1z" fill="#111"/></g>`;
   const n = lim ? String(lim) : "";
@@ -112,6 +116,7 @@ function limOf(c) {
 function icOf(c) {
   const ty = T[c.t]; if (!ty) return IC.kaza;
   if ((c.t === "avgA" || c.t === "avgB") && !ty.custom) return avgIcon(limOf(c), c.t === "avgB");
+  if (c.t === "radar" && !ty.custom) return radarIcon(c.lim);
   return ty.ic;
 }
 const userTypes = () => Object.keys(BT).concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
@@ -613,7 +618,7 @@ function renderHud(f, R, items) {
   const bg = top[0] && top[0].ty.hot && top[0].d < top[0].ty.hot ? top[0] : null;
   if (bg) {
     const sub = [bg.c.note || "", bg.c.t === "osmcam" ? "OpenStreetMap" : "", bg.c.t === "avgA" && bg.c.lim ? "Sınır " + bg.c.lim : ""].filter(Boolean).join(" · ");
-    html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${icOf(bg.c)}</div>${bg.c.lim && !/^avg/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtD(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
+    html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${icOf(bg.c)}</div>${bg.c.lim && !/^(avg|radar$)/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtD(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
     top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
   } else top = top.slice(0, nav ? 2 : 3);
   html += top.map((it, i) => { if (it.small) i = 1;
