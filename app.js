@@ -43,13 +43,13 @@ const T = {
   // OSM kaynaklı (yalnız okunur)
   osmcam: { ad: "Radar (OSM)", ic: IC.radar, range: 900, say: [600, 250], hot: 400, cam: 1 },
   osmbump: { ad: "Kasis (OSM)", ic: IC.kasis, range: 250, say: [150], hot: 120 },
-  isik: { ad: "Trafik ışığı", ic: IC.isik, range: 250, say: [], hot: 0 }
+  isik: { ad: "Trafik ışığı", ic: IC.isik, range: 250, say: [], hot: 150 }
 };
 const USER_TYPES = ["radar", "polis", "kasis", "cukur", "viraj", "okul", "kaza", "avg"];
 const QUICK = ["radar", "polis", "kasis", "cukur", "kaza"];
 
 /* ---------- durum ---------- */
-const DEF_SET = { theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, sound: false, simV: 50 };
+const DEF_SET = { theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, sound: false, simV: 50, up: "hdg" };
 let set = Object.assign({}, DEF_SET, store.get("set", {}));
 let points = store.get("points", []);
 if (!Array.isArray(points)) points = [];
@@ -62,7 +62,7 @@ let lastBeep = 0, wakeLock = null, audio = null;
 
 /* ---------- harita ---------- */
 const last = store.get("last", [39.92, 32.85, 13]);
-const map = L.map("map", { zoomControl: false, attributionControl: true, zoomSnap: 0.5, tap: true }).setView([last[0], last[1]], last[2] || 13);
+const map = L.map("map", { rotate: true, bearing: 0, rotateControl: false, touchRotate: false, shiftKeyRotate: false, pitchDrag: false, zoomControl: false, attributionControl: true, zoomSnap: 0.5, tap: true }).setView([last[0], last[1]], last[2] || 13);
 map.attributionControl.setPrefix(false);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
 const lyUser = L.layerGroup().addTo(map), lyOsm = L.layerGroup().addTo(map), lySim = L.layerGroup().addTo(map);
@@ -80,10 +80,12 @@ applyTheme(); setInterval(applyTheme, 5 * 60 * 1000);
 /* ---------- kullanıcı uyarıları ---------- */
 function savePoints() { store.set("points", points); drawUser(); }
 function ptLabel(p) { const t = T[p.t]; return t.ad + (p.lim ? ` · ${p.lim}` : ""); }
+const fresh = new Set(); // bu oturumda eklenenler rota dışında da görünsün
 function drawUser() {
   lyUser.clearLayers();
   for (const p of points) {
     if (!T[p.t]) continue;
+    if (nav && !fresh.has(p.id) && !onRoute(p.lat, p.lon) && !(p.lat2 != null && onRoute(p.lat2, p.lon2))) continue;
     const mk = L.marker([p.lat, p.lon], { icon: pinIcon(T[p.t].ic), keyboard: false }).addTo(lyUser);
     mk.bindPopup(() => popupFor(p));
     if (p.t === "avg" && p.lat2 != null) {
@@ -110,7 +112,7 @@ function quickAdd(t) {
   const q = posView || pos;
   const p = { id: uid(), t, lat: +q.lat.toFixed(6), lon: +q.lon.toFixed(6), at: today() };
   if (q.hdg != null && q.spd > 3) p.dir = Math.round(q.hdg);
-  points.push(p); savePoints();
+  fresh.add(p.id); points.push(p); savePoints();
   toast(`${T[t].kisa || T[t].ad} eklendi${p.dir != null ? " (bu yön için)" : ""}.`, "Geri al", () => { points = points.filter(x => x.id !== p.id); savePoints(); }, "Düzenle", () => openAdd({ edit: p }));
 }
 
@@ -151,7 +153,7 @@ $("fAdd").onsubmit = e => {
     return;
   }
   if (!T[t].two) { delete p.lat2; delete p.lon2; }
-  if (!ctx.edit) points.push(p);
+  if (!ctx.edit) { fresh.add(p.id); points.push(p); }
   savePoints(); toast(ctx.edit ? "Güncellendi." : `${T[t].kisa || T[t].ad} eklendi.`);
 };
 $("aCancel").onclick = () => { $("sAdd").hidden = true; };
@@ -421,8 +423,9 @@ function onFix(f) {
   const ll = [v.lat, v.lon];
   if (!meMk) { meMk = L.marker(ll, { icon: meIcon, interactive: false, zIndexOffset: 1000 }).addTo(map); accC = L.circle(ll, { radius: f.acc || 10, stroke: false, fillColor: "#1d5bb8", fillOpacity: .12, interactive: false }).addTo(map); }
   meMk.setLatLng(ll); accC.setLatLng([f.lat, f.lon]).setRadius(Math.min(f.acc || 10, 200));
-  const svg = meMk.getElement() && meMk.getElement().querySelector("svg"); if (svg && v.hdg != null) svg.style.transform = `rotate(${v.hdg}deg)`;
+  if (v.hdg != null) meHdg = v.hdg;
   if (follow) followTo(v);
+  turnMe();
 
   corridor(v);
   navUpdate(v);
@@ -432,12 +435,24 @@ function onFix(f) {
   renderAvg();
   if (Math.random() < 0.05) store.set("last", [+f.lat.toFixed(5), +f.lon.toFixed(5), Math.round(map.getZoom())]);
 }
+let meHdg = null;
+// Ok ekranda (gidiş yönü + harita dönüşü) kadar döner; gidiş yönü modunda hep yukarı bakar
+function turnMe() { const svg = meMk && meMk.getElement() && meMk.getElement().querySelector("svg"); if (svg && meHdg != null) svg.style.transform = `rotate(${meHdg + (map.getBearing ? map.getBearing() : 0)}deg)`; }
+map.on("rotate", turnMe);
+function applyUp() { if (set.up === "north" && map.getBearing() !== 0) map.setBearing(0); }
 function followTo(f) {
   const z = manualZoom ?? (f.spd > 22 ? 15.5 : f.spd > 12 ? 16 : 17);
+  const moving = f.hdg != null && f.spd > 2;
+  // gidiş yönü yukarı: harita, gidiş yönünün tersi kadar döner (küçük titremeler yumuşatılır)
+  if (set.up === "hdg" && moving) {
+    const cur = map.getBearing(), want = -f.hdg, dd = adiff(cur, want);
+    if (Math.abs(dd) > 3) map.setBearing(cur + dd * (Math.abs(dd) > 60 ? 1 : 0.6));
+  } else applyUp();
   let c = L.latLng(f.lat, f.lon);
-  if (f.hdg != null && f.spd > 2) {
-    const px = map.project(c, z), sz = map.getSize(), off = Math.min(sz.x, sz.y) * 0.2;
-    px.x += Math.sin(f.hdg * D2R) * off; px.y -= Math.cos(f.hdg * D2R) * off; c = map.unproject(px, z);
+  if (moving) {
+    // aracın önünü daha çok göster: merkez, gidiş yönünde ekranın ~%22'si kadar ileride
+    const sz = map.getSize(), mpp = 156543.03 * Math.cos(f.lat * D2R) / Math.pow(2, z), off = Math.min(sz.x, sz.y) * 0.22 * mpp;
+    c = L.latLng(f.lat + Math.cos(f.hdg * D2R) * off / 110540, f.lon + Math.sin(f.hdg * D2R) * off / (111320 * Math.cos(f.lat * D2R)));
   }
   progMove = true; map.setView(c, z, { animate: true, duration: 0.6 });
 }
@@ -464,8 +479,16 @@ function renderHud(f, R, items) {
     $("roadSub").textContent = [R.lanes ? R.lanes + " şerit" : R.total ? R.total + " şerit" : "", R.ow ? "tek yön" : "", R.tunnel ? "tünel" : "", R.bridge ? "köprü" : ""].filter(Boolean).join(" · ");
   } else { $("road").textContent = ways.length ? "Yol eşleşmedi" : "Konum alındı"; $("roadSub").textContent = ""; }
 
-  const top = items.filter(i => i.c.t !== "isik" || i.d < 200).slice(0, nav ? 2 : 3);
-  let html = navCard() + top.map((it, i) => {
+  let top = items.filter(i => i.c.t !== "isik" || i.d < 200);
+  // yaklaşılan ilk tabela/uyarı büyür
+  let html = navCard();
+  const bg = top[0] && top[0].ty.hot && top[0].d < top[0].ty.hot ? top[0] : null;
+  if (bg) {
+    const sub = [bg.c.note || "", bg.c.t === "osmcam" ? "OpenStreetMap" : "", bg.c.t === "avg" ? "Koridor başlangıcı" : ""].filter(Boolean).join(" · ");
+    html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${bg.ty.ic}</div>${bg.c.lim ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtD(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
+    top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
+  } else top = top.slice(0, nav ? 2 : 3);
+  html += top.map((it, i) => { if (it.small) i = 1;
     const hot = it.ty.hot && it.d < it.ty.hot;
     const sub = [it.c.lim ? `Sınır ${it.c.lim}` : "", it.c.note || "", it.c.t === "osmcam" ? "OpenStreetMap" : "", it.c.t === "avg" ? "Koridor başlangıcı" : ""].filter(Boolean).join(" · ");
     return `<div class="card nx${i ? " sm" : ""}${hot ? " hot" : ""}${it.ty.cam ? " cam" : ""}"><div class="ic">${it.ty.ic}</div><div><b>${esc(it.ty.ad)}</b>${sub && !i ? `<small>${esc(sub)}</small>` : ""}</div><div class="d">${fmtD(it.d)}</div></div>`;
@@ -497,6 +520,7 @@ function drawOsm(force) {
     const k = o[3];
     if (k === "K" ? !set.osm : k === "S" ? (!set.sig || map.getZoom() < 15) : (!set.bump || map.getZoom() < 15)) continue;
     if (!b.contains([o[1], o[2]])) continue;
+    if (nav && !onRoute(o[1], o[2])) continue;
     if (++n > 400) break;
     const ic = k === "K" ? IC.radar : k === "S" ? IC.isik : IC.kasis;
     const mk = L.marker([o[1], o[2]], { icon: pinIcon(ic, "osm"), keyboard: false }).addTo(lyOsm);
@@ -562,18 +586,21 @@ function buildNav(rt, dest) {
     acc += st.distance;
   }
   if (steps.length) steps[steps.length - 1].s = total;
-  nav = { dest, coords, cum, total, dur: rt.duration, steps, idx: 0, s: 0, off: 0, offN: 0, lastReq: Date.now(), start: Date.now() };
+  nav = { dest, coords, cum, total, dur: rt.duration, steps, idx: 0, s: 0, off: 0, offN: 0, lastReq: Date.now(), start: Date.now(), near: new Map() };
   lyRoute.clearLayers();
-  L.polyline(coords, { color: "#0b3d7a", weight: 10, opacity: .55, interactive: false }).addTo(lyRoute);
-  L.polyline(coords, { color: "#3d8bf2", weight: 6, opacity: .95, interactive: false }).addTo(lyRoute);
+  const lnPass = L.polyline([], { color: "#8a96a3", weight: 7, opacity: .85, interactive: false }).addTo(lyRoute);
+  const lnCase = L.polyline(coords, { color: "#0b3d7a", weight: 10, opacity: .55, interactive: false }).addTo(lyRoute);
+  const lnAhead = L.polyline(coords, { color: "#3d8bf2", weight: 6, opacity: .95, interactive: false }).addTo(lyRoute);
   L.marker(dest, { icon: pinIcon(flagIc), keyboard: false }).addTo(lyRoute).bindPopup(() => { const el = document.createElement("div"); el.innerHTML = "<b>Hedef</b>"; const b = document.createElement("button"); b.textContent = "Rotayı bitir"; b.onclick = () => { map.closePopup(); endNav(); }; el.appendChild(b); return el; });
+  nav.ln = { lnPass, lnCase, lnAhead };
   $("navRow").hidden = false; $("simRoute").hidden = false;
+  drawUser(); drawOsm(true);
   if (posView) navUpdate(posView);
 }
 const navKm = m => m < 1000 ? `${Math.round(m / 10) * 10} metre` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0).replace(".", ",")} kilometre`;
 const navMin = s => s < 3600 ? `${Math.max(1, Math.round(s / 60))} dakika` : `${Math.floor(s / 3600)} saat ${Math.round(s % 3600 / 60)} dakika`;
 function endNav(silent) {
-  nav = null; lyRoute.clearLayers(); store.set("dest", null);
+  nav = null; lyRoute.clearLayers(); store.set("dest", null); drawUser(); drawOsm(true);
   $("navRow").hidden = true; $("simRoute").hidden = true;
   for (const k of [...spoken.keys()]) if (k.startsWith("nav:")) spoken.delete(k);
   if (!silent) toast("Rota bitirildi.");
@@ -590,6 +617,19 @@ function projRoute(lat, lon, from, to) {
   }
   return best;
 }
+// Geçilen kısım gri, önümüzdeki kısım mavi
+function splitRoute() {
+  const c = nav.coords, i = nav.idx, a = c[i], b = c[i + 1] || a, L0 = (nav.cum[i + 1] ?? nav.cum[i]) - nav.cum[i] || 1, t = Math.max(0, Math.min(1, (nav.s - nav.cum[i]) / L0));
+  const m = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  const pass = c.slice(0, i + 1); pass.push(m); const ahead = [m].concat(c.slice(i + 1));
+  nav.ln.lnPass.setLatLngs(pass); nav.ln.lnCase.setLatLngs(ahead); nav.ln.lnAhead.setLatLngs(ahead);
+}
+// Nokta rotaya 30 m'den yakın mı (sonuç önbellekte)
+function onRoute(lat, lon) {
+  if (!nav) return true; const k = lat.toFixed(5) + "," + lon.toFixed(5);
+  let v = nav.near.get(k); if (v == null) { const p = projRoute(lat, lon, 0, nav.coords.length); v = !!p && p.d <= 30; nav.near.set(k, v); }
+  return v;
+}
 function segAt(s) { let lo = 0, hi = nav.cum.length - 1; while (lo < hi - 1) { const m = (lo + hi) >> 1; if (nav.cum[m] <= s) lo = m; else hi = m; } return lo; }
 function navUpdate(f) {
   if (!nav) return;
@@ -597,7 +637,7 @@ function navUpdate(f) {
   let p = projRoute(f.lat, f.lon, segAt(Math.max(0, nav.s - 60)), segAt(nav.s + 400) + 2);
   if (!p) return;
   nav.off = p.d;
-  if (p.d > 45 && (f.acc || 0) < 60) nav.offN++; else { nav.offN = 0; if (p.s >= nav.s - 30) { nav.s = p.s; nav.idx = p.i; } }
+  if (p.d > 45 && (f.acc || 0) < 60) nav.offN++; else { nav.offN = 0; if (p.s >= nav.s - 30) { nav.s = p.s; nav.idx = p.i; splitRoute(); } }
   if (nav.offN >= 3 && !navBusy && Date.now() - nav.lastReq > 12000) { say("Rotadan çıktın."); routeTo(nav.dest, { quiet: true }); return; }
   const rem = Math.max(0, nav.total - nav.s);
   if (rem < 30 && nav.offN === 0) { say("Hedefe vardın."); toast("Hedefe vardın."); endNav(true); return; }
@@ -621,7 +661,7 @@ function navCard() {
   if (nav.offN > 0 && nav.off > 45) return `<div class="card man"><div class="man-ic">${IC.kaza}</div><div><div class="man-d">Rota dışı</div><div class="man-t">${navBusy ? "Yeni rota hesaplanıyor…" : "Rotaya dönülüyor…"}</div></div></div>`;
   const st = nav.next; if (!st) return "";
   const d = st.s - nav.s, road = st.type === "arrive" ? "" : (st.ref && st.name ? st.ref + " · " + st.name : st.name || st.ref);
-  return `<div class="card man"><div class="man-ic">${stepIcon(st)}</div><div><div class="man-d">${fmtD(d)}</div><div class="man-t">${esc(stepText(st))}${road ? `<small>${esc(road)}</small>` : ""}</div></div></div>`;
+  return `<div class="card man"><div class="man-ic">${stepIcon(st)}</div><div><div class="man-d">${fmtD(d)}</div><div class="man-t">${esc(st.type === "arrive" ? "Hedefe varış" : stepText(st))}${road ? `<small>${esc(road)}</small>` : ""}</div></div></div>`;
 }
 // Rotadayken uyarılar rota üzerinden ölçülür: rotaya 25 m'den yakın ve önümüzde olanlar
 function routeAhead(f) {
@@ -751,12 +791,14 @@ function saveSet() { store.set("set", set); }
 function openMenu() {
   for (const b of $("segTheme").children) b.setAttribute("aria-pressed", b.dataset.v === set.theme);
   for (const b of $("segSim").children) b.setAttribute("aria-pressed", +b.dataset.v === set.simV);
+  for (const b of $("segUp").children) b.setAttribute("aria-pressed", b.dataset.v === set.up);
   $("iTol").value = set.tol; $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oBump").checked = set.bump; $("oLanes").checked = set.lanes;
   if (!$("osmInfo").textContent) $("osmInfo").textContent = osmNodes.length ? `Kayıtlı OSM noktası: ${osmNodes.length}. Yol verisi konum gelince indirilir.` : "OSM verisi konum gelince indirilir.";
   $("sMenu").hidden = false;
 }
 $("segTheme").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.theme = b.dataset.v; saveSet(); applyTheme(); openMenu(); };
 $("segSim").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.simV = +b.dataset.v; saveSet(); if (simRun) { simRun.v = set.simV; renderStatus(); } openMenu(); };
+$("segUp").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.up = b.dataset.v; saveSet(); applyUp(); if (follow && posView) followTo(posView); openMenu(); };
 $("iTol").onchange = e => { set.tol = Math.max(0, Math.min(30, +e.target.value || 0)); saveSet(); };
 for (const [id, k] of [["oOsm", "osm"], ["oSig", "sig"], ["oBump", "bump"], ["oLanes", "lanes"]]) $(id).onchange = e => { set[k] = e.target.checked; saveSet(); drawOsm(true); };
 $("simGo").onclick = () => { $("sMenu").hidden = true; beginSimDraw(); };

@@ -173,3 +173,18 @@ hr{border:0;border-top:1px solid var(--line);margin:2px 0}
 .navrow span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .navrow .btn{min-height:36px;padding:6px 12px;font-size:14px}
 #sAct .sheet-in .btn{min-height:52px;font-size:16px}
+
+/* Yaklaşılan tabela büyür */
+.big{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center;padding:12px 16px 12px 12px;background:color-mix(in srgb,var(--warn) 30%,#121c22);border-color:var(--warn);animation:pop .25s ease-out}
+.big.cam{background:color-mix(in srgb,var(--bad) 40%,#121c22);border-color:var(--bad)}
+.big.calm{background:var(--panel);border-color:var(--line)}
+.big-ic{width:104px;height:104px;display:grid;place-items:center}
+.big-ic svg{width:100px;height:100px;filter:drop-shadow(0 3px 6px rgba(0,0,0,.4))}
+.big-lim{position:absolute;left:84px;top:6px;width:44px;height:44px;border-radius:50%;background:#fff;border:5px solid #d92d2f;display:grid;place-items:center;color:#111;font:700 19px/1 var(--f-num);box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.big-d{font:700 44px/1 var(--f-num);font-variant-numeric:tabular-nums}
+.big-tx b{display:block;font-size:19px;font-weight:600;margin-top:2px}
+.big-tx small{display:block;color:#d6dee4;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@keyframes pop{from{transform:scale(.92);opacity:.4}to{transform:none;opacity:1}}
+@media (max-width:420px){.big-ic,.big-ic svg{width:84px;height:84px}.big-lim{left:70px}.big-d{font-size:38px}}
+@media (orientation:landscape) and (max-height:520px){.big-ic,.big-ic svg{width:70px;height:70px}.big-lim{left:58px;width:36px;height:36px;font-size:16px}.big-d{font-size:32px}}
+.leaflet-control-rotate{display:none}
