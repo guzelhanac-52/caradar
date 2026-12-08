@@ -55,7 +55,7 @@ let points = store.get("points", []);
 if (!Array.isArray(points)) points = [];
 let osmNodes = store.get("osmNodes", []); // [id, lat, lon, kind, maxspeed|null, dir|null]
 if (!Array.isArray(osmNodes)) osmNodes = [];
-let pos = null, posView = null, prevFix = null, follow = true, manualZoom = null, progMove = false;
+let resumeAsked = false, pos = null, posView = null, prevFix = null, follow = true, manualZoom = null, progMove = false;
 let simRun = null; // test sürüşü
 const spoken = new Map();
 let lastBeep = 0, wakeLock = null, audio = null;
@@ -166,7 +166,7 @@ function startPick(txt, cb) {
 function endPick() { pickCb = null; $("cross").hidden = true; $("pickbar").hidden = true; $("hud").hidden = false; $("dock").hidden = false; }
 $("pickOk").onclick = () => { const cb = pickCb; const c = map.getCenter(); endPick(); if (cb) cb(c); };
 $("pickCancel").onclick = () => { if (simDraw) { cancelSimDraw(); return; } endPick(); };
-map.on("contextmenu", e => { if (pickCb || simDraw) return; openAdd({ lat: e.latlng.lat, lon: e.latlng.lng }); });
+map.on("contextmenu", e => { if (pickCb || simDraw) return; openAct(e.latlng); });
 
 /* ---------- OSM verisi (Overpass) ---------- */
 const OVP = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
@@ -306,6 +306,7 @@ function candidates() {
   return out;
 }
 function aheadList(f) {
+  if (nav && nav.offN === 0 && nav.off < 45) return routeAhead(f);
   const list = []; const moving = f.hdg != null && f.spd > 1.5;
   for (const c of candidates()) {
     const ty = T[c.t]; if (Math.abs(c.lat - f.lat) > 0.012 || Math.abs(c.lon - f.lon) > 0.016) continue;
@@ -408,6 +409,7 @@ function onFix(f) {
   }
   if (f.spd == null) f.spd = 0;
   prevFix = { lat: f.lat, lon: f.lon, ts: f.ts }; pos = f;
+  if (!resumeAsked) { resumeAsked = true; const d = store.get("dest", null); if (d && !nav && !simRun) toast("Yarım kalan rotaya devam edilsin mi?", "Devam", () => routeTo(d), "Hayır", () => store.set("dest", null)); }
 
   if (!wayCenter || dist(f.lat, f.lon, wayCenter[0], wayCenter[1]) > 1500) loadArea(f.lat, f.lon);
   curMatch = matchRoad(f.lat, f.lon, f.spd > 2 ? f.hdg : null);
@@ -423,6 +425,7 @@ function onFix(f) {
   if (follow) followTo(v);
 
   corridor(v);
+  navUpdate(v);
   const items = aheadList(v);
   renderHud(v, R, items);
   speakFor(items, v, R && !R.est ? R.lim : null);
@@ -461,8 +464,8 @@ function renderHud(f, R, items) {
     $("roadSub").textContent = [R.lanes ? R.lanes + " şerit" : R.total ? R.total + " şerit" : "", R.ow ? "tek yön" : "", R.tunnel ? "tünel" : "", R.bridge ? "köprü" : ""].filter(Boolean).join(" · ");
   } else { $("road").textContent = ways.length ? "Yol eşleşmedi" : "Konum alındı"; $("roadSub").textContent = ""; }
 
-  const top = items.filter(i => i.c.t !== "isik" || i.d < 200).slice(0, 3);
-  let html = top.map((it, i) => {
+  const top = items.filter(i => i.c.t !== "isik" || i.d < 200).slice(0, nav ? 2 : 3);
+  let html = navCard() + top.map((it, i) => {
     const hot = it.ty.hot && it.d < it.ty.hot;
     const sub = [it.c.lim ? `Sınır ${it.c.lim}` : "", it.c.note || "", it.c.t === "osmcam" ? "OpenStreetMap" : "", it.c.t === "avg" ? "Koridor başlangıcı" : ""].filter(Boolean).join(" · ");
     return `<div class="card nx${i ? " sm" : ""}${hot ? " hot" : ""}${it.ty.cam ? " cam" : ""}"><div class="ic">${it.ty.ic}</div><div><b>${esc(it.ty.ad)}</b>${sub && !i ? `<small>${esc(sub)}</small>` : ""}</div><div class="d">${fmtD(it.d)}</div></div>`;
@@ -500,6 +503,149 @@ function drawOsm(force) {
     mk.bindPopup(() => { const el = document.createElement("div"); el.innerHTML = `<b>${k === "K" ? "Radar" : k === "S" ? "Trafik ışığı" : "Kasis"} (OpenStreetMap)</b>${o[4] ? `<div>Sınır ${o[4]}</div>` : ""}<small>Bu nokta OSM'den geliyor; düzenlemek için kendi uyarını ekleyebilirsin.</small>`; return el; });
   }
 }
+
+/* ---------- yol tarifi (OSRM) ---------- */
+const OSRM = "https://router.project-osrm.org/route/v1/driving/";
+const lyRoute = L.layerGroup().addTo(map);
+let nav = null, navBusy = false;
+const flagIc = '<svg viewBox="0 0 40 40"><path d="M10 37V4" stroke="#111" stroke-width="3" stroke-linecap="round"/><path d="M11 5h22l-5 7 5 7H11z" fill="#3fbf7f" stroke="#111" stroke-width="2" stroke-linejoin="round"/></svg>';
+const roundIc = '<svg viewBox="0 0 24 24"><circle cx="12" cy="10" r="5"/><path d="M12 22v-7M17 10h4M18.5 7.5 21 10l-2.5 2.5"/></svg>';
+const MODTOK = { left: "left", right: "right", "slight left": "slight_left", "slight right": "slight_right", "sharp left": "sharp_left", "sharp right": "sharp_right", uturn: "reverse", straight: "through" };
+const MODTXT = { left: "sola", right: "sağa", "slight left": "hafif sola", "slight right": "hafif sağa", "sharp left": "keskin sola", "sharp right": "keskin sağa" };
+const lcf = s => /^U /.test(s) ? s : s.charAt(0).toLocaleLowerCase("tr") + s.slice(1);
+const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+function stepText(st) {
+  const m = st.mod || "", d = MODTXT[m] || "", left = /left/.test(m);
+  switch (st.type) {
+    case "arrive": return "Hedefe vardın";
+    case "roundabout": case "rotary": return st.exit ? `Döner kavşakta ${st.exit}. çıkıştan çık` : "Döner kavşağa gir";
+    case "exit roundabout": case "exit rotary": return "Döner kavşaktan çık";
+    case "on ramp": return left ? "Soldaki bağlantı yoluna gir" : "Sağdaki bağlantı yoluna gir";
+    case "off ramp": return left ? "Soldan çıkışa gir" : "Sağdan çıkışa gir";
+    case "fork": return left ? "Çatalda soldan devam et" : "Çatalda sağdan devam et";
+    case "merge": return "Yola katıl";
+    case "continue": case "new name": return d ? cap(d) + " devam et" : m === "uturn" ? "U dönüşü yap" : "Düz devam et";
+    default: return m === "uturn" ? "U dönüşü yap" : m === "straight" || !d ? "Düz devam et" : cap(d) + " dön";
+  }
+}
+const stepIcon = st => st.type === "arrive" ? flagIc : /roundabout|rotary/.test(st.type) && !/exit/.test(st.type) ? roundIc : arrow(MODTOK[st.mod] || "through");
+const silentStep = st => st.type === "depart" || ((st.type === "new name" || st.type === "continue") && (!st.mod || st.mod === "straight"));
+
+async function routeTo(dest, opt = {}) {
+  const f = posView || pos;
+  if (!f) { toast("Rota için konum gerekli. Uygulamayı “Sürüşe başla” ile açıp konuma izin ver."); return; }
+  if (navBusy) return; navBusy = true; if (!opt.quiet) toast("Rota hesaplanıyor…");
+  let url = `${OSRM}${f.lon.toFixed(6)},${f.lat.toFixed(6)};${dest[1].toFixed(6)},${dest[0].toFixed(6)}?overview=full&geometries=geojson&steps=true`;
+  if (f.hdg != null && f.spd > 2) url += `&bearings=${Math.round(f.hdg)},60;`;
+  try {
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 20000);
+    const r = await fetch(url, { signal: ctl.signal }); clearTimeout(tm);
+    const j = await r.json();
+    if (j.code !== "Ok" || !j.routes || !j.routes.length) throw new Error(j.message || j.code || "rota yok");
+    buildNav(j.routes[0], dest);
+    if (!opt.quiet) say(`Rota hazır. ${navKm(nav.total)}, ${navMin(nav.dur)}.`); else say("Rota yeniden hesaplandı.");
+    store.set("dest", dest);
+    if (!opt.quiet) { toast(`Rota: ${fmtD(nav.total)}, ${navMin(nav.dur)}.`); setFollow(true); }
+  } catch (e) {
+    console.warn("osrm", e);
+    toast(opt.quiet ? "Rota yeniden hesaplanamadı; internet bağlantısını kontrol et." : "Rota alınamadı: " + (e.name === "AbortError" ? "servis yanıt vermedi" : e.message));
+  } finally { navBusy = false; if (nav) nav.lastReq = Date.now(); }
+}
+function buildNav(rt, dest) {
+  const coords = rt.geometry.coordinates.map(c => [c[1], c[0]]);
+  const cum = [0]; for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + dist(coords[i - 1][0], coords[i - 1][1], coords[i][0], coords[i][1]));
+  const total = cum[cum.length - 1] || 1, k = total / (rt.distance || total);
+  const steps = []; let acc = 0;
+  for (const leg of rt.legs) for (const st of leg.steps) {
+    const mv = st.maneuver || {};
+    steps.push({ s: acc * k, type: mv.type, mod: mv.modifier, exit: mv.exit, name: st.name || "", ref: st.ref || "" });
+    acc += st.distance;
+  }
+  if (steps.length) steps[steps.length - 1].s = total;
+  nav = { dest, coords, cum, total, dur: rt.duration, steps, idx: 0, s: 0, off: 0, offN: 0, lastReq: Date.now(), start: Date.now() };
+  lyRoute.clearLayers();
+  L.polyline(coords, { color: "#0b3d7a", weight: 10, opacity: .55, interactive: false }).addTo(lyRoute);
+  L.polyline(coords, { color: "#3d8bf2", weight: 6, opacity: .95, interactive: false }).addTo(lyRoute);
+  L.marker(dest, { icon: pinIcon(flagIc), keyboard: false }).addTo(lyRoute).bindPopup(() => { const el = document.createElement("div"); el.innerHTML = "<b>Hedef</b>"; const b = document.createElement("button"); b.textContent = "Rotayı bitir"; b.onclick = () => { map.closePopup(); endNav(); }; el.appendChild(b); return el; });
+  $("navRow").hidden = false; $("simRoute").hidden = false;
+  if (posView) navUpdate(posView);
+}
+const navKm = m => m < 1000 ? `${Math.round(m / 10) * 10} metre` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0).replace(".", ",")} kilometre`;
+const navMin = s => s < 3600 ? `${Math.max(1, Math.round(s / 60))} dakika` : `${Math.floor(s / 3600)} saat ${Math.round(s % 3600 / 60)} dakika`;
+function endNav(silent) {
+  nav = null; lyRoute.clearLayers(); store.set("dest", null);
+  $("navRow").hidden = true; $("simRoute").hidden = true;
+  for (const k of [...spoken.keys()]) if (k.startsWith("nav:")) spoken.delete(k);
+  if (!silent) toast("Rota bitirildi.");
+}
+// Rotaya izdüşüm: yalnız mevcut konumun etrafındaki pencerede arar (ileri geri sıçramasın)
+function projRoute(lat, lon, from, to) {
+  const k = Math.cos(lat * D2R); let best = null;
+  for (let i = Math.max(0, from); i < Math.min(nav.coords.length - 1, to); i++) {
+    const a = nav.coords[i], b = nav.coords[i + 1];
+    const ax = (a[1] - lon) * k * 111320, ay = (a[0] - lat) * 110540, bx = (b[1] - lon) * k * 111320, by = (b[0] - lat) * 110540;
+    const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy || 1;
+    const t = Math.max(0, Math.min(1, -(ax * vx + ay * vy) / L2)), d = Math.hypot(ax + t * vx, ay + t * vy);
+    if (!best || d < best.d) best = { i, d, s: nav.cum[i] + t * Math.sqrt(L2), bb: (Math.atan2(vx, vy) * R2D + 360) % 360 };
+  }
+  return best;
+}
+function segAt(s) { let lo = 0, hi = nav.cum.length - 1; while (lo < hi - 1) { const m = (lo + hi) >> 1; if (nav.cum[m] <= s) lo = m; else hi = m; } return lo; }
+function navUpdate(f) {
+  if (!nav) return;
+  // yalnız bulunduğun yerin biraz gerisi ile 400 m ilerisi aranır: rota kendine yakın geçse bile ileri sıçramaz
+  let p = projRoute(f.lat, f.lon, segAt(Math.max(0, nav.s - 60)), segAt(nav.s + 400) + 2);
+  if (!p) return;
+  nav.off = p.d;
+  if (p.d > 45 && (f.acc || 0) < 60) nav.offN++; else { nav.offN = 0; if (p.s >= nav.s - 30) { nav.s = p.s; nav.idx = p.i; } }
+  if (nav.offN >= 3 && !navBusy && Date.now() - nav.lastReq > 12000) { say("Rotadan çıktın."); routeTo(nav.dest, { quiet: true }); return; }
+  const rem = Math.max(0, nav.total - nav.s);
+  if (rem < 30 && nav.offN === 0) { say("Hedefe vardın."); toast("Hedefe vardın."); endNav(true); return; }
+  // sıradaki manevra
+  let ni = nav.steps.findIndex(st => st.s > nav.s + 3 && !silentStep(st));
+  const st = ni >= 0 ? nav.steps[ni] : null;
+  if (st && nav.offN === 0 && f.spd > 1) {
+    const d = st.s - nav.s, far = Math.max(300, f.spd * 16), near = Math.max(70, f.spd * 5);
+    const nx = nav.steps.slice(ni + 1).find(x => !silentStep(x));
+    const road = st.name || st.ref;
+    const arr = st.type === "arrive";
+    if (d <= far && d > near * 1.6 && !spoken.has("nav:f" + ni)) { spoken.set("nav:f" + ni, Date.now()); say(`${navKm(Math.round(d / 50) * 50)} sonra ${arr ? "hedefe varacaksın" : lcf(stepText(st))}${road && !arr ? ", " + road : ""}.`); }
+    if (d <= near && !arr && !spoken.has("nav:n" + ni)) { spoken.set("nav:n" + ni, Date.now()); spoken.set("nav:f" + ni, Date.now()); say(stepText(st) + (nx && nx.type !== "arrive" && nx.s - st.s < 120 ? `, ardından ${lcf(stepText(nx))}` : "") + "."); }
+  }
+  nav.next = st;
+  const left = nav.dur * rem / nav.total, eta = new Date(Date.now() + left * 1000);
+  $("navTxt").textContent = `${fmtD(rem)} · ${navMin(left).replace(" dakika", " dk").replace(" saat ", " sa ")} · varış ${eta.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}`;
+}
+function navCard() {
+  if (!nav) return "";
+  if (nav.offN > 0 && nav.off > 45) return `<div class="card man"><div class="man-ic">${IC.kaza}</div><div><div class="man-d">Rota dışı</div><div class="man-t">${navBusy ? "Yeni rota hesaplanıyor…" : "Rotaya dönülüyor…"}</div></div></div>`;
+  const st = nav.next; if (!st) return "";
+  const d = st.s - nav.s, road = st.type === "arrive" ? "" : (st.ref && st.name ? st.ref + " · " + st.name : st.name || st.ref);
+  return `<div class="card man"><div class="man-ic">${stepIcon(st)}</div><div><div class="man-d">${fmtD(d)}</div><div class="man-t">${esc(stepText(st))}${road ? `<small>${esc(road)}</small>` : ""}</div></div></div>`;
+}
+// Rotadayken uyarılar rota üzerinden ölçülür: rotaya 25 m'den yakın ve önümüzde olanlar
+function routeAhead(f) {
+  const list = [], s0 = nav.s, i0 = nav.idx;
+  for (const c of candidates()) {
+    const ty = T[c.t]; if (Math.abs(c.lat - f.lat) > 0.012 || Math.abs(c.lon - f.lon) > 0.016) continue;
+    if (dist(f.lat, f.lon, c.lat, c.lon) > ty.range + 50) continue;
+    const p = projRoute(c.lat, c.lon, i0, segAt(s0 + ty.range) + 2);
+    if (!p || p.d > 25) continue;
+    const d = p.s - s0; if (d < -5 || d > ty.range) continue;
+    if (c.dir != null && Math.abs(adiff(p.bb, c.dir)) > 65) continue;
+    list.push({ c, d: Math.max(0, d), ty });
+  }
+  return list.sort((a, b) => a.d - b.d);
+}
+function openAct(ll) {
+  actLL = ll; $("actGo").textContent = nav ? "Yeni hedef: buraya git" : "Buraya git"; $("sAct").hidden = false;
+}
+let actLL = null;
+$("actGo").onclick = () => { $("sAct").hidden = true; routeTo([actLL.lat, actLL.lng]); };
+$("actAdd").onclick = () => { $("sAct").hidden = true; openAdd({ lat: actLL.lat, lon: actLL.lng }); };
+$("actClose").onclick = () => { $("sAct").hidden = true; };
+$("navEnd").onclick = () => endNav();
+$("simRoute").onclick = () => { if (!nav) return; $("sMenu").hidden = true; startSim(nav.coords.slice(nav.idx)); };
 
 /* ---------- GPS ---------- */
 let watchId = null, gpsErr = "", gpsAcc = null;
@@ -645,5 +791,5 @@ drawUser(); drawOsm(true);
 $("goGps").onclick = () => { unlockAudio(); $("start").hidden = true; startGps(); keepAwake(); renderStatus(); };
 $("goSim").onclick = () => { unlockAudio(); $("start").hidden = true; setFollow(false); renderStatus(); };
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => { });
-window.YR = { onFix, ingest, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
+window.YR = { onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
 }

@@ -160,3 +160,16 @@ hr{border:0;border-top:1px solid var(--line);margin:2px 0}
   #next{max-width:min(420px,44vw)}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Yol tarifi */
+.man{display:grid;grid-template-columns:56px minmax(0,1fr);gap:12px;align-items:center;padding:10px 14px 10px 10px;background:#1d5bb8;border-color:#3f78d0;color:#fff}
+.man-ic{width:56px;height:56px;display:grid;place-items:center}
+.man-ic svg{width:50px;height:50px;stroke:#fff;fill:none;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.man-ic svg path[fill],.man-ic svg circle[fill]{stroke:none}
+.man-d{font:700 32px/1 var(--f-num);font-variant-numeric:tabular-nums}
+.man-t{font-weight:600;font-size:16px;line-height:1.2;margin-top:2px}
+.man-t small{display:block;font-weight:500;font-size:13px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.navrow{display:flex;align-items:center;gap:8px;padding:0 0 0 4px;font-weight:600;font-size:15px;color:#9fd0ff}
+.navrow span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.navrow .btn{min-height:36px;padding:6px 12px;font-size:14px}
+#sAct .sheet-in .btn{min-height:52px;font-size:16px}

@@ -34,6 +34,7 @@
 
 <div id="dock">
   <div class="card dock-in">
+    <div class="navrow" id="navRow" hidden><svg class="i" viewBox="0 0 24 24"><path d="M3 11 21 3l-8 18-2-8z"/></svg><span id="navTxt">Rota</span><button class="btn" id="navEnd">Bitir</button></div>
     <div class="road"><span id="road">Konum bekleniyor…</span><small id="roadSub"></small></div>
     <div class="status" id="status"></div>
     <div class="quick" id="quick" aria-label="Bulunduğun yere hızlı uyarı ekle"></div>
@@ -57,6 +58,15 @@
     <label class="chk" id="rDir"><input type="checkbox" id="iDir"> <span id="dirTxt">Sadece bu yönde uyar</span></label>
     <div class="row"><button type="button" class="btn del" id="aDel" hidden>Sil</button><button type="button" class="btn grow" id="aCancel">Vazgeç</button><button class="btn pri grow" id="aSave">Kaydet</button></div>
   </form>
+</div>
+
+<!-- Uzun basma menüsü -->
+<div class="sheet" id="sAct" hidden>
+  <div class="sheet-in" role="dialog" aria-label="Bu nokta">
+    <button class="btn pri" id="actGo">Buraya git</button>
+    <button class="btn" id="actAdd">Buraya uyarı ekle</button>
+    <button class="btn" id="actClose">Vazgeç</button>
+  </div>
 </div>
 
 <!-- Uyarılarım -->
@@ -86,6 +96,7 @@
     <hr>
     <p>Test sürüşü: haritaya dokunarak bir yol çiz, sanal araç o yolda gitsin. Uyarıları evden denemek için.</p>
     <div class="row"><div class="seg" id="segSim"><button data-v="30">30</button><button data-v="50">50</button><button data-v="70">70</button><button data-v="90">90</button><button data-v="120">120</button></div><button class="btn grow" id="simGo">Test sürüşü çiz</button></div>
+    <button class="btn" id="simRoute" hidden>Rotada test sürüşü yap</button>
     <button class="btn" id="simStop" hidden>Test sürüşünü bitir, GPS'e dön</button>
     <hr>
     <p id="osmInfo"></p>
@@ -98,7 +109,7 @@
   <div class="start-in">
     <svg class="logo" viewBox="0 0 96 96"><rect width="96" height="96" rx="22" fill="#1d5bb8"/><path d="M48 14 22 82l26-14 26 14z" fill="#fff"/><circle cx="48" cy="50" r="30" fill="none" stroke="#f3b13a" stroke-width="5" stroke-dasharray="10 9"/></svg>
     <h1>Caradar</h1>
-    <p>Kendi radar, kasis ve tehlike noktalarını haritaya ekle; yaklaşınca sesli uyarsın.</p>
+    <p>Kendi radar, kasis ve tehlike noktalarını haritaya ekle; yaklaşınca sesli uyarsın. Gideceğin yere haritada uzun basıp yol tarifi al.</p>
     <button class="btn pri" id="goGps">Sürüşe başla</button>
     <button class="btn" id="goSim">Konumsuz aç (harita / test)</button>
     <small>Konum izni ve ekranın açık kalması istenecek. Sesli uyarı için telefonun sesi açık olsun.</small>
