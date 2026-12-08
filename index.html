@@ -37,10 +37,13 @@
     <div class="navrow" id="navRow" hidden><svg class="i" viewBox="0 0 24 24"><path d="M3 11 21 3l-8 18-2-8z"/></svg><span id="navTxt">Rota</span><button class="btn" id="navEnd">Bitir</button></div>
     <div class="road"><span id="road">Konum bekleniyor…</span><small id="roadSub"></small></div>
     <div class="status" id="status"></div>
-    <div class="quick" id="quick" aria-label="Bulunduğun yere hızlı uyarı ekle"></div>
+    <div class="addpop" id="addPop" hidden>
+      <div class="addpop-h"><b id="addPopH">Bulunduğun yere ekle</b><button type="button" class="btn" id="addPick">Haritada yer seç</button></div>
+      <div class="addgrid" id="addGrid" aria-label="Uyarı türü seç"></div>
+    </div>
     <div class="bar">
       <button id="bFollow" aria-pressed="true"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="8"/></svg><span>Takip</span></button>
-      <button id="bAdd" class="add"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Uyarı ekle</span></button>
+      <button id="bAdd" class="add" aria-expanded="false" aria-controls="addPop"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Uyarı ekle</span></button>
       <button id="bList"><svg class="i" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Uyarılarım</span></button>
       <button id="bSound" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg><span>Ses</span></button>
       <button id="bMenu"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Ayarlar</span></button>

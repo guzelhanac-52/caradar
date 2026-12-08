@@ -122,7 +122,6 @@ function icOf(c) {
   return ty.ic;
 }
 const userTypes = () => Object.keys(BT).concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
-const QUICK = ["radar", "seyyar", "polis", "kasis", "kaza"];
 
 /* ---------- durum ---------- */
 const DEF_SET = { theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, prov: true, sound: false, simV: 50, up: "hdg", tilt: true };
@@ -194,7 +193,7 @@ function quickAdd(t) {
   const p = { id: uid(), t, lat: +q.lat.toFixed(6), lon: +q.lon.toFixed(6), at: today() };
   if (q.hdg != null && q.spd > 3) p.dir = Math.round(q.hdg);
   fresh.add(p.id); points.push(p); savePoints();
-  toast(`${T[t].kisa || T[t].ad} eklendi${p.dir != null ? " (bu yön için)" : ""}.`, "Geri al", () => { points = points.filter(x => x.id !== p.id); savePoints(); }, "Düzenle", () => openAdd({ edit: p }));
+  toast(`${T[t].kisa || T[t].ad} eklendi${p.dir != null ? " (bu yön için)" : ""}.`, "Geri al", () => { points = points.filter(x => x.id !== p.id); savePoints(); }, T[t].lim ? "Sınır yaz" : "Düzenle", () => openAdd({ edit: p }));
 }
 
 /* ---------- ekleme / düzenleme sayfası ---------- */
@@ -872,6 +871,7 @@ function beginSimDraw() {
 }
 function cancelSimDraw() { simDraw = null; lySim.clearLayers(); $("pickOk").textContent = "Burası"; endPick(); }
 map.on("click", e => {
+  if (!$("addPop").hidden) { setAddPop(false); return; }
   if (!simDraw) return;
   simDraw.push([e.latlng.lat, e.latlng.lng]); lySim.clearLayers();
   L.polyline(simDraw, { color: "#1d5bb8", weight: 5, opacity: .7 }).addTo(lySim);
@@ -1036,11 +1036,18 @@ $("tClose").onclick = () => { $("sTypes").hidden = true; };
 $("mTypes").onclick = () => { $("sMenu").hidden = true; openTypes(); };
 
 /* ---------- alt çubuk ---------- */
-function renderQuick() { $("quick").innerHTML = QUICK.map(t => `<button data-t="${t}">${T[t].ic}${esc(T[t].kisa || T[t].ad)}</button>`).join(""); }
+// "Uyarı ekle" açılır paneli: türe dokun → bulunduğun yere eklenir (konum yoksa haritadan yer seçilir)
+function renderQuick() { $("addGrid").innerHTML = userTypes().map(t => `<button type="button" data-t="${t}">${icOf({ t })}<span>${esc(T[t].kisa || T[t].ad)}</span></button>`).join(""); }
 renderQuick();
-$("quick").onclick = e => { const b = e.target.closest("button"); if (b) quickAdd(b.dataset.t); };
+function setAddPop(open) {
+  $("addPop").hidden = !open; $("bAdd").setAttribute("aria-expanded", open);
+  if (open) { renderQuick(); $("addPopH").textContent = pos ? "Bulunduğun yere ekle" : "Türü seç, sonra haritada yerini göster"; }
+}
+const pickPlace = t => startPick("Haritayı kaydır, artı işaretini uyarının yerine getir. (Haritada uzun basmak da olur.)", c => openAdd({ lat: c.lat, lon: c.lng, t }));
+$("addGrid").onclick = e => { const b = e.target.closest("button"); if (!b) return; setAddPop(false); if (pos) quickAdd(b.dataset.t); else pickPlace(b.dataset.t); };
+$("addPick").onclick = () => { setAddPop(false); pickPlace(); };
 $("bFollow").onclick = () => setFollow(true);
-$("bAdd").onclick = () => startPick("Haritayı kaydır, artı işaretini uyarının yerine getir. (Haritada uzun basmak da olur.)", c => openAdd({ lat: c.lat, lon: c.lng }));
+$("bAdd").onclick = () => setAddPop($("addPop").hidden);
 $("bList").onclick = openList;
 $("bMenu").onclick = openMenu;
 function setSound(v) { set.sound = v; saveSet(); $("bSound").setAttribute("aria-pressed", v); }
@@ -1050,8 +1057,8 @@ setSound(set.sound);
 /* ---------- bildirim ---------- */
 let toastEl = null, toastT = null;
 function toast(msg, a1, f1, a2, f2) {
-  if (!toastEl) { toastEl = document.createElement("div"); toastEl.className = "card"; toastEl.setAttribute("role", "status"); Object.assign(toastEl.style, { position: "fixed", left: "50%", transform: "translateX(-50%)", bottom: "calc(var(--dock-h,150px) + 16px)", zIndex: 850, padding: "10px 12px", display: "flex", gap: "10px", alignItems: "center", maxWidth: "92vw", fontSize: "15px" }); document.body.appendChild(toastEl); }
-  toastEl.innerHTML = `<span style="flex:1">${esc(msg)}</span>`;
+  if (!toastEl) { toastEl = document.createElement("div"); toastEl.className = "card"; toastEl.setAttribute("role", "status"); Object.assign(toastEl.style, { position: "fixed", left: "50%", transform: "translateX(-50%)", bottom: "calc(var(--dock-h,150px) + 16px)", zIndex: 850, padding: "10px 12px", display: "flex", gap: "10px", alignItems: "center", width: "max-content", maxWidth: "min(92vw,440px)", flexWrap: "wrap", justifyContent: "flex-end", fontSize: "15px" }); document.body.appendChild(toastEl); }
+  toastEl.innerHTML = `<span style="flex:1 1 ${a2 ? "100%" : "180px"}">${esc(msg)}</span>`;
   for (const [a, f] of [[a1, f1], [a2, f2]]) if (a) { const b = document.createElement("button"); b.className = "btn"; b.textContent = a; b.onclick = () => { toastEl.hidden = true; f(); }; toastEl.appendChild(b); }
   toastEl.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { toastEl.hidden = true; }, a1 ? 6000 : 3500);
 }
