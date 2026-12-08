@@ -69,6 +69,30 @@
   </div>
 </div>
 
+<!-- Uyarı türleri -->
+<div class="sheet" id="sTypes" hidden>
+  <div class="sheet-in" role="dialog" aria-labelledby="hTypes">
+    <h2 id="hTypes">Uyarı türleri</h2>
+    <p>Bir türe dokunup simgesini (tabela fotoğrafı da olur), uyarı mesafesini ve sesini değiştir. Kendi türünü de ekleyebilirsin.</p>
+    <div class="list" id="typeList"></div>
+    <div class="row"><button class="btn pri grow" id="tNew">Yeni tür ekle</button><button class="btn grow" id="tClose">Kapat</button></div>
+  </div>
+</div>
+<div class="sheet" id="sType" hidden>
+  <form class="sheet-in" id="fType" role="dialog" aria-labelledby="hType">
+    <h2 id="hType">Tür</h2>
+    <div class="tprev" id="tPrev"></div>
+    <div id="rName"><input class="in" id="tName" maxlength="30" placeholder="Adı, ör. Kontrol noktası" aria-label="Tür adı"></div>
+    <div id="rShape" class="tshape-wrap"><div class="tshape" id="tShape" role="group" aria-label="Tabela şekli"></div><input class="in" id="tTxt" maxlength="4" placeholder="Tabeladaki yazı (en çok 4 harf), ör. KN" aria-label="Tabeladaki yazı"></div>
+    <div class="row"><label class="btn grow" for="tImg" style="text-align:center">Fotoğraftan simge yükle</label><input type="file" id="tImg" accept="image/*" hidden><button type="button" class="btn grow" id="tImgDel">Fotoğrafı kaldır</button></div>
+    <small class="status">İpucu: fotoğrafı önce telefonda tabelanın kenarlarından kırp.</small>
+    <div class="row"><label for="tRange">Kaç metre önceden uyarsın</label><select class="in num" id="tRange"><option>100</option><option>150</option><option>200</option><option>300</option><option>400</option><option>500</option><option>600</option><option>800</option><option>900</option><option>1000</option><option>1500</option></select></div>
+    <label class="chk"><input type="checkbox" id="tVoice"> Sesli uyar</label>
+    <label class="chk" id="rLimQ"><input type="checkbox" id="tLim"> Eklerken hız sınırı sor</label>
+    <div class="row"><button type="button" class="btn del" id="tDel">Türü sil</button><button type="button" class="btn grow" id="tCancel">Vazgeç</button><button class="btn pri grow">Kaydet</button></div>
+  </form>
+</div>
+
 <!-- Uyarılarım -->
 <div class="sheet" id="sList" hidden>
   <div class="sheet-in" role="dialog" aria-labelledby="hList">
@@ -95,6 +119,7 @@
     <label class="chk"><input type="checkbox" id="oSig"> Trafik ışıklarını göster</label>
     <label class="chk"><input type="checkbox" id="oBump"> OSM'deki kasisleri göster ve uyar</label>
     <label class="chk"><input type="checkbox" id="oLanes"> Şerit bilgisini göster</label>
+    <button class="btn" id="mTypes">Uyarı türleri ve simgeleri</button>
     <hr>
     <p>Test sürüşü: haritaya dokunarak bir yol çiz, sanal araç o yolda gitsin. Uyarıları evden denemek için.</p>
     <div class="row"><div class="seg" id="segSim"><button data-v="30">30</button><button data-v="50">50</button><button data-v="70">70</button><button data-v="90">90</button><button data-v="120">120</button></div><button class="btn grow" id="simGo">Test sürüşü çiz</button></div>

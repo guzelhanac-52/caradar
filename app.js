@@ -19,40 +19,93 @@ const today = () => { const d = new Date(); return `${d.getDate()}.${d.getMonth(
 /* ---------- ikonlar ve uyarı türleri ---------- */
 const tri = inner => `<svg viewBox="0 0 40 40"><path d="M20 3.5 37.5 35h-35z" fill="#fff" stroke="#d92d2f" stroke-width="3.6" stroke-linejoin="round"/>${inner}</svg>`;
 const S = 'fill="none" stroke="#111" stroke-linecap="round" stroke-linejoin="round"';
+const blueSq = inner => `<svg viewBox="0 0 40 40"><rect x="1.5" y="1.5" width="37" height="37" rx="5" fill="#1d5bb8" stroke="#fff" stroke-width="2"/>${inner}</svg>`;
+const TX = (y, t, sz, fill) => `<text x="20" y="${y}" font-size="${sz}" font-weight="700" font-family="Arial,Helvetica,sans-serif" text-anchor="middle" fill="${fill || "#fff"}">${t}</text>`;
+const CAM = (x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})"><rect x="0" y="0" width="16" height="11" rx="2" fill="#fff"/><path d="M16 3.5l6-3v10l-6-3z" fill="#fff"/><circle cx="7" cy="5.5" r="3" fill="#1d5bb8"/></g>`;
 const IC = {
-  radar: '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="#ef4d4f"/><rect x="7.5" y="14" width="17.5" height="12" rx="2.5" fill="#fff"/><path d="M25 18l7.5-3.6v11.2L25 22z" fill="#fff"/><circle cx="16.2" cy="20" r="3.6" fill="#ef4d4f"/></svg>',
+  radar: blueSq(CAM(8, 7, 1) + TX(33, "EDS", 9)),
+  seyyar: blueSq(CAM(8, 5, 1) + '<path d="M15 16.5 10 33M15 16.5l5 16.5M15 16.5V33" stroke="#fff" stroke-width="2" stroke-linecap="round"/>' + TX(31, "", 8)),
+  edsRed: blueSq('<rect x="6" y="5" width="10" height="23" rx="3" fill="#222" stroke="#fff" stroke-width="1.2"/><circle cx="11" cy="10.5" r="2.7" fill="#ef4d4f"/><circle cx="11" cy="16.5" r="2.7" fill="#666"/><circle cx="11" cy="22.5" r="2.7" fill="#666"/>' + CAM(19, 10, 0.72) + TX(36, "EDS", 7.5)),
+  avgA: blueSq(TX(13, "ORT.", 9) + TX(23, "HIZ", 9) + '<path d="M6 33.5h10.5l-1.8-3.4H8.2zM23.5 33.5H34l-1.8-3.4h-6.5z" fill="#fff"/>'),
+  avgB: blueSq(TX(13, "ORT.", 9) + TX(23, "HIZ", 9) + '<path d="M6 33.5h10.5l-1.8-3.4H8.2zM23.5 33.5H34l-1.8-3.4h-6.5z" fill="#fff"/><path d="M5 35 35 5" stroke="#d92d2f" stroke-width="4" stroke-linecap="round"/>'),
   polis: '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="#1d5bb8"/><path d="M20 7.5l10 4v7.5c0 6.5-4.4 11-10 13-5.6-2-10-6.5-10-13v-7.5z" fill="#fff"/><path d="M20 13.2l1.8 3.6 4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6z" fill="#1d5bb8"/></svg>',
+  isikU: tri('<rect x="16" y="12.5" width="8" height="19" rx="2.5" fill="#111"/><circle cx="20" cy="16.6" r="2.3" fill="#ef4d4f"/><circle cx="20" cy="22" r="2.3" fill="#f3b13a"/><circle cx="20" cy="27.4" r="2.3" fill="#3fbf7f"/>'),
+  yaya: blueSq('<path d="M20 5.5 35 33H5z" fill="#fff"/><circle cx="21.5" cy="14" r="2.3" fill="#111"/><path d="M21 17.2l-2.2 6 3 2.2-.9 4.6M21 17.2l3 3.8 3.2 1M18.8 23.2l-3.3 5" stroke="#111" stroke-width="2.1" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 31.5h22" stroke="#111" stroke-width="2" stroke-dasharray="3 2"/>'),
   kasis: tri(`<path d="M9 29h6.5q4.5-9 9 0H31" ${S} stroke-width="2.8"/>`),
   cukur: tri(`<path d="M9 25h22" ${S} stroke-width="2.4"/><path d="M14.5 25q5.5 7 11 0" fill="#111"/>`),
   viraj: tri(`<path d="M17 31v-5c0-4.5 6-5 6-9.5V13" ${S} stroke-width="2.8"/><path d="M19.6 15.8 23 12.4l3.4 3.4" ${S} stroke-width="2.8"/>`),
   okul: tri(`<circle cx="16" cy="16.5" r="2.2" fill="#111"/><path d="M16 19.5v5.5l-2.6 5M16 25l2.6 5M12.8 21.8H19" ${S} stroke-width="2.2"/><circle cx="24.6" cy="19" r="1.9" fill="#111"/><path d="M24.6 21.5v4.5l-2.1 4M24.6 26l2.1 4M22 23.3h5.2" ${S} stroke-width="2"/>`),
   kaza: tri('<path d="M20 14v9.5" stroke="#111" stroke-width="3.4" stroke-linecap="round"/><circle cx="20" cy="28.8" r="2.1" fill="#111"/>'),
-  avg: '<svg viewBox="0 0 40 40"><rect x="1.5" y="8" width="37" height="24" rx="5" fill="#f3b13a"/><path d="M7 26l7-9 6 5 6-8 7 11" stroke="#111" stroke-width="2.8" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg>',
-  avgEnd: '<svg viewBox="0 0 40 40"><rect x="1.5" y="8" width="37" height="24" rx="5" fill="#f3b13a"/><text x="20" y="25.5" font-size="12" font-weight="700" font-family="Arial" text-anchor="middle" fill="#111">SON</text></svg>',
+  osmRadar: '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="#ef4d4f"/><rect x="7.5" y="14" width="17.5" height="12" rx="2.5" fill="#fff"/><path d="M25 18l7.5-3.6v11.2L25 22z" fill="#fff"/><circle cx="16.2" cy="20" r="3.6" fill="#ef4d4f"/></svg>',
   isik: '<svg viewBox="0 0 40 40"><rect x="12" y="2" width="16" height="36" rx="5" fill="#2b2f33" stroke="#666"/><circle cx="20" cy="10" r="4.2" fill="#ef4d4f"/><circle cx="20" cy="20" r="4.2" fill="#f3b13a"/><circle cx="20" cy="30" r="4.2" fill="#3fbf7f"/></svg>'
 };
-const T = {
-  radar: { ad: "Radar", ic: IC.radar, range: 900, say: [600, 250], hot: 400, lim: true, cam: 1 },
-  polis: { ad: "Polis noktası", kisa: "Polis", ic: IC.polis, range: 900, say: [600, 250], hot: 400 },
-  kasis: { ad: "Kasis", ic: IC.kasis, range: 300, say: [200], hot: 150 },
-  cukur: { ad: "Çukur / bozuk yol", kisa: "Çukur", ic: IC.cukur, range: 300, say: [200], hot: 150 },
-  viraj: { ad: "Tehlikeli viraj", kisa: "Viraj", ic: IC.viraj, range: 450, say: [300], hot: 200, lim: true },
-  okul: { ad: "Okul geçidi", kisa: "Okul", ic: IC.okul, range: 450, say: [300], hot: 200, lim: true },
-  kaza: { ad: "Tehlike", ic: IC.kaza, range: 450, say: [300], hot: 200 },
-  avg: { ad: "Ortalama hız koridoru", kisa: "Koridor", ic: IC.avg, range: 900, say: [600], hot: 400, lim: true, two: 1, cam: 1 },
-  // OSM kaynaklı (yalnız okunur)
-  osmcam: { ad: "Radar (OSM)", ic: IC.radar, range: 900, say: [600, 250], hot: 400, cam: 1 },
-  osmbump: { ad: "Kasis (OSM)", ic: IC.kasis, range: 250, say: [150], hot: 120 },
+// Kendi türlerin için hazır tabela şekilleri (içine en çok 4 harf)
+const SHAPES = {
+  tri: { ad: "Uyarı üçgeni", mk: t => tri(TX(30, t, t.length > 2 ? 8 : 11, "#111")) },
+  blue: { ad: "Mavi kare", mk: t => blueSq(TX(t.length > 2 ? 24 : 26, t, t.length > 2 ? 11 : 16)) },
+  red: { ad: "Yasak dairesi", mk: t => `<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="#fff" stroke="#d92d2f" stroke-width="5"/>${TX(t.length > 2 ? 24 : 26, t, t.length > 2 ? 10 : 15, "#111")}</svg>` },
+  yellow: { ad: "Sarı kare", mk: t => `<svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="5" fill="#f3b13a" stroke="#111" stroke-width="2"/>${TX(t.length > 2 ? 24 : 26, t, t.length > 2 ? 11 : 16, "#111")}</svg>` },
+  green: { ad: "Yeşil levha", mk: t => `<svg viewBox="0 0 40 40"><rect x="1.5" y="6" width="37" height="28" rx="4" fill="#0f7a46" stroke="#fff" stroke-width="2"/>${TX(t.length > 2 ? 24 : 26, t, t.length > 2 ? 11 : 15)}</svg>` }
+};
+const IMG_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const imgIcon = u => IMG_RE.test(u || "") ? `<svg viewBox="0 0 40 40"><image href="${u}" x="0" y="0" width="40" height="40" preserveAspectRatio="xMidYMid meet"/></svg>` : IC.kaza;
+// Yerleşik türler. say: sesli uyarı mesafeleri (range'den türetilir), hot: tabelanın büyüdüğü mesafe
+const BT = {
+  radar: { ad: "EDS sabit radar", kisa: "Radar", ses: "radar", ic: IC.radar, range: 900, lim: true, cam: 1 },
+  seyyar: { ad: "Seyyar radar noktası", kisa: "Seyyar radar", ses: "seyyar radar", ic: IC.seyyar, range: 900, lim: true, cam: 1 },
+  edsRed: { ad: "EDS kırmızı ışık ihlal kamerası", kisa: "Kırmızı ışık EDS", ses: "kırmızı ışık kamerası", ic: IC.edsRed, range: 500, cam: 1 },
+  avgA: { ad: "Ortalama hız tespit başlangıcı", kisa: "Ort. hız başı", ses: "ortalama hız denetimi", ic: IC.avgA, range: 900, lim: true, cam: 1 },
+  avgB: { ad: "Ortalama hız tespit sonu", kisa: "Ort. hız sonu", ses: "ortalama hız denetimi sonu", ic: IC.avgB, range: 600 },
+  polis: { ad: "Polis noktası", kisa: "Polis", ses: "polis noktası", ic: IC.polis, range: 900, cam: 1 },
+  isikU: { ad: "Kırmızı ışık", kisa: "Kırmızı ışık", ic: IC.isikU, range: 300 },
+  yaya: { ad: "Yaya geçidi", ic: IC.yaya, range: 300 },
+  kasis: { ad: "Kasis", ic: IC.kasis, range: 300 },
+  cukur: { ad: "Çukur / bozuk yol", kisa: "Çukur", ses: "çukur", ic: IC.cukur, range: 300 },
+  viraj: { ad: "Tehlikeli viraj", kisa: "Viraj", ic: IC.viraj, range: 450, lim: true },
+  okul: { ad: "Okul geçidi", kisa: "Okul", ic: IC.okul, range: 450, lim: true },
+  kaza: { ad: "Tehlike", ic: IC.kaza, range: 450 }
+};
+const OSMT = {
+  osmcam: { ad: "Radar (OSM)", ses: "radar", ic: IC.osmRadar, range: 900, say: [600, 250], hot: 400, cam: 1 },
+  osmbump: { ad: "Kasis (OSM)", ses: "kasis", ic: IC.kasis, range: 250, say: [150], hot: 120 },
   isik: { ad: "Trafik ışığı", ic: IC.isik, range: 250, say: [], hot: 150 }
 };
-const USER_TYPES = ["radar", "polis", "kasis", "cukur", "viraj", "okul", "kaza", "avg"];
-const QUICK = ["radar", "polis", "kasis", "cukur", "kaza"];
+const T = {};
+let ctypes = store.get("types", []), typeOv = store.get("typeOv", {});
+if (!Array.isArray(ctypes)) ctypes = []; if (!typeOv || typeof typeOv !== "object") typeOv = {};
+const sayFor = (range, cam) => cam ? [Math.round(range * 0.67 / 50) * 50, Math.round(range * 0.28 / 50) * 50] : [Math.round(range * 0.67 / 50) * 50];
+function buildTypes() {
+  for (const k of Object.keys(T)) delete T[k];
+  for (const [id, b] of Object.entries(BT)) {
+    const o = typeOv[id] || {}, range = o.range || b.range, voice = o.voice ?? true;
+    T[id] = Object.assign({}, b, { id, range, voice, ic: o.img ? imgIcon(o.img) : b.ic, say: voice ? sayFor(range, b.cam) : [], hot: Math.round(range * 0.45), builtin: 1, custom: !!o.img });
+  }
+  for (const c of ctypes) {
+    if (!c || !c.id || !c.ad) continue;
+    const range = c.range || 400, voice = c.voice ?? true;
+    T[c.id] = { id: c.id, ad: c.ad, ses: c.ad.toLocaleLowerCase("tr"), ic: c.img ? imgIcon(c.img) : (SHAPES[c.shape] || SHAPES.tri).mk(esc(c.txt || "!")), range, voice, say: voice ? sayFor(range, false) : [], hot: Math.round(range * 0.45), lim: !!c.lim, user: 1 };
+  }
+  Object.assign(T, OSMT);
+}
+buildTypes();
+const userTypes = () => Object.keys(BT).concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
+const QUICK = ["radar", "seyyar", "polis", "kasis", "kaza"];
 
 /* ---------- durum ---------- */
 const DEF_SET = { theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, sound: false, simV: 50, up: "hdg", tilt: true };
 let set = Object.assign({}, DEF_SET, store.get("set", {}));
 let points = store.get("points", []);
 if (!Array.isArray(points)) points = [];
+// eski iki noktalı "koridor" kayıtları → başlangıç + son tabelası
+if (points.some(p => p && p.t === "avg")) {
+  const out = [];
+  for (const p of points) {
+    if (!p || p.t !== "avg") { out.push(p); continue; }
+    out.push(Object.assign({}, p, { t: "avgA", lat2: undefined, lon2: undefined }));
+    if (p.lat2 != null) out.push({ id: p.id + "b", t: "avgB", lat: p.lat2, lon: p.lon2, at: p.at });
+  }
+  points = out.map(p => JSON.parse(JSON.stringify(p))); store.set("points", points);
+}
 let osmNodes = store.get("osmNodes", []); // [id, lat, lon, kind, maxspeed|null, dir|null]
 if (!Array.isArray(osmNodes)) osmNodes = [];
 let resumeAsked = false, pos = null, posView = null, prevFix = null, follow = true, manualZoom = null, progMove = false;
@@ -85,13 +138,9 @@ function drawUser() {
   lyUser.clearLayers();
   for (const p of points) {
     if (!T[p.t]) continue;
-    if (nav && !fresh.has(p.id) && !onRoute(p.lat, p.lon) && !(p.lat2 != null && onRoute(p.lat2, p.lon2))) continue;
+    if (nav && !fresh.has(p.id) && !onRoute(p.lat, p.lon)) continue;
     const mk = L.marker([p.lat, p.lon], { icon: pinIcon(T[p.t].ic), keyboard: false }).addTo(lyUser);
     mk.bindPopup(() => popupFor(p));
-    if (p.t === "avg" && p.lat2 != null) {
-      L.polyline([[p.lat, p.lon], [p.lat2, p.lon2]], { color: "#f3b13a", weight: 4, dashArray: "8 8", opacity: .9 }).addTo(lyUser);
-      L.marker([p.lat2, p.lon2], { icon: pinIcon(IC.avgEnd), keyboard: false }).addTo(lyUser).bindPopup(() => popupFor(p));
-    }
   }
 }
 function popupFor(p) {
@@ -108,7 +157,6 @@ function removePoint(id) {
 }
 function quickAdd(t) {
   if (!pos) { toast("Önce konum gelmeli. Haritadan eklemek için “Uyarı ekle”ye bas."); return; }
-  if (T[t].two) { const q = posView || pos; openAdd({ lat: q.lat, lon: q.lon, t }); return; }
   const q = posView || pos;
   const p = { id: uid(), t, lat: +q.lat.toFixed(6), lon: +q.lon.toFixed(6), at: today() };
   if (q.hdg != null && q.spd > 3) p.dir = Math.round(q.hdg);
@@ -123,7 +171,7 @@ function openAdd(ctx) {
   let sel = ed ? ed.t : (ctx.t || "radar");
   $("hAdd").textContent = ed ? "Uyarıyı düzenle" : "Uyarı ekle";
   const types = $("types");
-  types.innerHTML = USER_TYPES.map(t => `<button type="button" class="tp" data-t="${t}" aria-pressed="${t === sel}">${T[t].ic}${esc(T[t].kisa || T[t].ad)}</button>`).join("");
+  types.innerHTML = userTypes().map(t => `<button type="button" class="tp" data-t="${t}" aria-pressed="${t === sel}">${T[t].ic}${esc(T[t].kisa || T[t].ad)}</button>`).join("");
   types.onclick = e => { const b = e.target.closest(".tp"); if (!b) return; sel = b.dataset.t; for (const x of types.children) x.setAttribute("aria-pressed", x === b); upd(); };
   $("iLimit").value = ed && ed.lim ? ed.lim : "";
   $("iNote").value = ed ? ed.note || "" : "";
@@ -132,7 +180,7 @@ function openAdd(ctx) {
   $("iDir").checked = ed ? ed.dir != null : !!canDir;
   $("dirTxt").textContent = ed && ed.dir != null ? "Sadece kaydedildiği yönde uyar" : "Sadece şu anki gidiş yönümde uyar";
   $("aDel").hidden = !ed;
-  const upd = () => { $("rLimit").hidden = !T[sel].lim; $("aSave").textContent = T[sel].two && !ed ? "Devam: koridor sonunu seç" : "Kaydet"; };
+  const upd = () => { $("rLimit").hidden = !T[sel].lim; $("iLimit").placeholder = sel === "avgA" ? "ör. 90" : "km/s"; };
   upd();
   addCtx.sel = () => sel;
   $("sAdd").hidden = false;
@@ -145,14 +193,7 @@ $("fAdd").onsubmit = e => {
   if (note) p.note = note; else delete p.note;
   if ($("iDir").checked && !$("rDir").hidden) { if (p.dir == null && pos && pos.hdg != null) p.dir = Math.round(pos.hdg); } else delete p.dir;
   $("sAdd").hidden = true;
-  if (T[t].two && p.lat2 == null) {
-    startPick("Koridorun bittiği yere artı işaretini getir.", ll => {
-      p.lat2 = +ll.lat.toFixed(6); p.lon2 = +ll.lng.toFixed(6);
-      if (!ctx.edit) points.push(p); savePoints(); toast("Ortalama hız koridoru eklendi.");
-    });
-    return;
-  }
-  if (!T[t].two) { delete p.lat2; delete p.lon2; }
+  delete p.lat2; delete p.lon2;
   if (!ctx.edit) { fresh.add(p.id); points.push(p); }
   savePoints(); toast(ctx.edit ? "Güncellendi." : `${T[t].kisa || T[t].ad} eklendi.`);
 };
@@ -333,7 +374,7 @@ function speakFor(items, f, roadLim) {
       if (si < ty.say.length - 1 && it.d < ty.say[si + 1]) { spoken.set(key, Date.now()); return; } // sonraki eşiği zaten geçtik
       spoken.set(key, Date.now());
       const r = it.d > 120 ? `${Math.round(it.d / 50) * 50} metre sonra ` : "";
-      let s = r + (ty.cam || it.c.t === "polis" ? ty.ad.replace(" (OSM)", "") : ty.ad).toLowerCase();
+      let s = r + (ty.ses || ty.ad.toLocaleLowerCase("tr"));
       if (it.c.lim) s += `, sınır ${it.c.lim}`;
       const lim = it.c.lim || roadLim; if (ty.cam && lim && f.spd * 3.6 > lim + set.tol) s += ". Yavaşla";
       say(s.charAt(0).toUpperCase() + s.slice(1) + ".");
@@ -342,38 +383,50 @@ function speakFor(items, f, roadLim) {
   const now = Date.now(); for (const [k, t] of spoken) if (now - t > 4 * 60 * 1000) spoken.delete(k);
 }
 
-/* ---------- ortalama hız koridoru ---------- */
+/* ---------- ortalama hız tespit ---------- */
+// "Başlangıç" tabelasından geçince ölçüm başlar, ilk "son" tabelasında biter. Rota varsa kalan mesafe rotadan bulunur.
 let corr = null, corrDone = null, odo = 0, odoT = 0;
+const dirOk = (p, f) => p.dir == null || f.hdg == null || Math.abs(adiff(f.hdg, p.dir)) < 70;
 function corridor(f) {
   for (const p of points) {
-    if (p.t !== "avg" || p.lat2 == null) continue;
-    const L = dist(p.lat, p.lon, p.lat2, p.lon2) * 1.08;
-    if (!corr && dist(f.lat, f.lon, p.lat, p.lon) < 40 && (f.hdg == null || Math.abs(adiff(f.hdg, brg(p.lat, p.lon, p.lat2, p.lon2))) < 75) && !(corrDone && corrDone.p === p && odoT - corrDone.at < 120)) {
-      corr = { p, L, o0: odo, t0: odoT }; corrDone = null; say(`Ortalama hız koridoru başladı${p.lim ? ", sınır " + p.lim : ""}.`);
-    }
-    if (corr && corr.p === p) {
-      const done = odo - corr.o0;
-      if (dist(f.lat, f.lon, p.lat2, p.lon2) < 45 && done > L * 0.5) {
-        const avg = done / Math.max(1, odoT - corr.t0) * 3.6; corrDone = { p, avg, at: odoT }; corr = null;
-        say(`Koridor bitti. Ortalaman ${Math.round(avg)}.`);
-      } else if (done > L * 2.5 || odoT - corr.t0 > 3600) corr = null;
+    if (p.t === "avgA" && !corr && dist(f.lat, f.lon, p.lat, p.lon) < 40 && dirOk(p, f) && !(corrDone && corrDone.id === p.id && odoT - corrDone.at < 120)) {
+      corr = { id: p.id, lim: p.lim || 0, o0: odo, t0: odoT }; corrDone = null;
+      say(`Ortalama hız denetimi başladı${p.lim ? ", sınır " + p.lim : ""}.`);
+    } else if (p.t === "avgB" && corr && odo - corr.o0 > 200 && dist(f.lat, f.lon, p.lat, p.lon) < 45 && dirOk(p, f)) {
+      const avg = (odo - corr.o0) / Math.max(1, odoT - corr.t0) * 3.6;
+      corrDone = { id: corr.id, lim: corr.lim, avg, len: odo - corr.o0, at: odoT }; corr = null;
+      say(`Ortalama hız denetimi bitti. Ortalaman ${Math.round(avg)}.`);
     }
   }
+  if (corr && (odo - corr.o0 > 80000 || odoT - corr.t0 > 5400)) corr = null;
+}
+function corrRemain() {
+  if (!nav || nav.offN) return null;
+  let best = null;
+  for (const p of points) {
+    if (p.t !== "avgB") continue;
+    const q = projRoute(p.lat, p.lon, nav.idx, nav.coords.length);
+    if (q && q.d < 30 && q.s > nav.s && (best == null || q.s - nav.s < best)) best = q.s - nav.s;
+  }
+  return best;
 }
 function renderAvg() {
   let el = $("avg");
-  if (!corr && !(corrDone && odoT - corrDone.at < 25)) { if (el) el.remove(); return; }
+  if (!corr && !(corrDone && odoT - corrDone.at < 30)) { if (el) el.remove(); return; }
   if (!el) { el = document.createElement("div"); el.id = "avg"; el.className = "card"; }
   $("next").appendChild(el);
+  const cell = (k, v, cls) => `<div><div class="k">${k}</div><div class="v ${cls || ""}">${v}</div></div>`;
   if (corr) {
-    const p = corr.p, el2 = Math.max(1, odoT - corr.t0), dd = odo - corr.o0, avg = dd / el2 * 3.6;
-    const lim = p.lim || 0, remD = Math.max(0, corr.L - dd);
-    let rec = "–";
-    if (lim) { const remT = corr.L / (lim / 3.6) - el2; rec = remT <= 0 ? "aşıldı" : Math.round(Math.min(lim, remD / remT * 3.6)); }
-    el.innerHTML = `<div class="h">Ortalama hız koridoru${lim ? " · sınır " + lim : ""}</div><div><div class="k">Ortalaman</div><div class="v ${lim && avg > lim ? "bad" : "ok"}">${Math.round(avg)}</div></div><div><div class="k">Kalan</div><div class="v">${fmtD(remD)}</div></div><div><div class="k">Önerilen</div><div class="v ${rec === "aşıldı" ? "bad" : ""}">${rec}</div></div>`;
+    const tt = Math.max(1, odoT - corr.t0), dd = odo - corr.o0, avg = dd / tt * 3.6, lim = corr.lim, rem = corrRemain();
+    let third = cell("Geçen", fmtD(dd));
+    if (rem != null && lim) {
+      const remT = (dd + rem) / (lim / 3.6) - tt;
+      third = cell("Gidebileceğin", remT <= 0 ? "aşıldı" : Math.round(Math.min(lim * 1.5, rem / remT * 3.6)), remT <= 0 ? "bad" : "");
+    }
+    el.innerHTML = `<div class="h">Ortalama hız denetimi${lim ? " · sınır " + lim : ""}</div>${cell("Ortalaman", Math.round(avg), lim && avg > lim ? "bad" : "ok")}${rem != null ? cell("Kalan", fmtD(rem)) : cell("Süre", Math.floor(tt / 60) + " dk")}${third}`;
   } else {
-    const ok = !corrDone.p.lim || corrDone.avg <= corrDone.p.lim;
-    el.innerHTML = `<div class="h">Koridor tamamlandı</div><div><div class="k">Ortalaman</div><div class="v ${ok ? "ok" : "bad"}">${Math.round(corrDone.avg)}</div></div><div><div class="k">Sınır</div><div class="v">${corrDone.p.lim || "–"}</div></div><div><div class="k">Sonuç</div><div class="v ${ok ? "ok" : "bad"}">${ok ? "Uygun" : "Aşım"}</div></div>`;
+    const ok = !corrDone.lim || corrDone.avg <= corrDone.lim;
+    el.innerHTML = `<div class="h">Ortalama hız denetimi bitti</div>${cell("Ortalaman", Math.round(corrDone.avg), ok ? "ok" : "bad")}${cell("Sınır", corrDone.lim || "–")}${cell("Sonuç", corrDone.lim ? (ok ? "Uygun" : "Aşım") : "–", ok ? "ok" : "bad")}`;
   }
 }
 
@@ -502,13 +555,13 @@ function renderHud(f, R, items) {
   let html = navCard();
   const bg = top[0] && top[0].ty.hot && top[0].d < top[0].ty.hot ? top[0] : null;
   if (bg) {
-    const sub = [bg.c.note || "", bg.c.t === "osmcam" ? "OpenStreetMap" : "", bg.c.t === "avg" ? "Koridor başlangıcı" : ""].filter(Boolean).join(" · ");
+    const sub = [bg.c.note || "", bg.c.t === "osmcam" ? "OpenStreetMap" : "", bg.c.t === "avgA" && bg.c.lim ? "Sınır " + bg.c.lim : ""].filter(Boolean).join(" · ");
     html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${bg.ty.ic}</div>${bg.c.lim ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtD(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
     top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
   } else top = top.slice(0, nav ? 2 : 3);
   html += top.map((it, i) => { if (it.small) i = 1;
     const hot = it.ty.hot && it.d < it.ty.hot;
-    const sub = [it.c.lim ? `Sınır ${it.c.lim}` : "", it.c.note || "", it.c.t === "osmcam" ? "OpenStreetMap" : "", it.c.t === "avg" ? "Koridor başlangıcı" : ""].filter(Boolean).join(" · ");
+    const sub = [it.c.lim ? `Sınır ${it.c.lim}` : "", it.c.note || "", it.c.t === "osmcam" ? "OpenStreetMap" : "", ""].filter(Boolean).join(" · ");
     return `<div class="card nx${i ? " sm" : ""}${hot ? " hot" : ""}${it.ty.cam ? " cam" : ""}"><div class="ic">${it.ty.ic}</div><div><b>${esc(it.ty.ad)}</b>${sub && !i ? `<small>${esc(sub)}</small>` : ""}</div><div class="d">${fmtD(it.d)}</div></div>`;
   }).join("");
   if (set.lanes && R && R.tl) html += `<div class="card lanes" aria-label="Şeritler">${R.tl.split("|").slice(0, 7).map(t => `<div class="lane">${arrow(t)}</div>`).join("")}</div>`;
@@ -790,12 +843,16 @@ $("list").onclick = e => {
   if (a === "go") { setFollow(false); map.setView([p.lat, p.lon], 17); return; }
   openAdd({ edit: p });
 };
-const backup = () => JSON.stringify({ app: "caradar", v: 1, saved: new Date().toISOString(), points }, null, 1);
+const backup = () => JSON.stringify({ app: "caradar", v: 2, saved: new Date().toISOString(), points, types: ctypes, typeOv }, null, 1);
 $("exCopy").onclick = async () => { try { await navigator.clipboard.writeText(backup()); toast("Yedek panoya kopyalandı."); } catch (e) { $("imTxt").value = backup(); $("imTxt").select(); toast("Kopyalanamadı; metni kutudan elle kopyala."); } };
 $("exFile").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([backup()], { type: "application/json" })); a.download = `caradar-${new Date().toLocaleDateString("tr-TR").replace(/\./g, "-")}.json`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
 function importText(txt) {
   let j; try { j = JSON.parse(txt); } catch (e) { toast("Bu metin bir Caradar yedeği değil."); return; }
   const arr = Array.isArray(j) ? j : j.points; if (!Array.isArray(arr)) { toast("Yedekte uyarı bulunamadı."); return; }
+  if (j && Array.isArray(j.types)) { const ids = new Set(ctypes.map(c => c.id)); for (const c of j.types) if (c && typeof c.id === "string" && typeof c.ad === "string" && !ids.has(c.id)) { if (c.img && !IMG_RE.test(c.img)) delete c.img; ctypes.push(c); } }
+  if (j && j.typeOv && typeof j.typeOv === "object") for (const [k, o] of Object.entries(j.typeOv)) if (BT[k] && o && !typeOv[k]) { if (o.img && !IMG_RE.test(o.img)) delete o.img; typeOv[k] = o; }
+  saveTypes();
+  for (const p of arr) if (p && p.t === "avg") { p.t = "avgA"; if (p.lat2 != null) arr.push({ id: p.id + "b", t: "avgB", lat: p.lat2, lon: p.lon2, at: p.at }); delete p.lat2; delete p.lon2; }
   const have = new Set(points.map(p => p.id)); let n = 0;
   for (const p of arr) { if (!p || !T[p.t] || typeof p.lat !== "number" || typeof p.lon !== "number" || have.has(p.id)) continue; points.push(Object.assign({}, p, { id: p.id || uid() })); n++; }
   savePoints(); toast(`${n} uyarı eklendi.`); openList();
@@ -826,8 +883,80 @@ $("osmReload").onclick = () => { const c = pos ? [pos.lat, pos.lon] : [map.getCe
 $("mClose").onclick = () => { $("sMenu").hidden = true; };
 for (const s of document.querySelectorAll(".sheet")) s.addEventListener("click", e => { if (e.target === s) s.hidden = true; });
 
+/* ---------- uyarı türleri ---------- */
+function saveTypes() { store.set("types", ctypes); store.set("typeOv", typeOv); buildTypes(); drawUser(); renderQuick(); }
+function openTypes() {
+  $("typeList").innerHTML = userTypes().map(id => { const t = T[id]; return `<div class="it" data-id="${esc(id)}">${t.ic}<div><b>${esc(t.ad)}</b><small>${esc([fmtD(t.range) + " önceden", t.voice ? "sesli" : "sessiz", t.user ? "senin türün" : t.custom ? "kendi simgen" : ""].filter(Boolean).join(" · "))}</small></div><span></span><button data-a="ed" aria-label="Düzenle"><svg class="i" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button></div>`; }).join("");
+  $("sTypes").hidden = false;
+}
+$("typeList").onclick = e => { const r = e.target.closest(".it"); if (r) openType(r.dataset.id); };
+let tCtx = null;
+function openType(id) {
+  const t = id ? T[id] : null, isUser = !t || t.user, c = isUser && id ? ctypes.find(x => x.id === id) : null;
+  tCtx = { id, isUser, img: isUser ? (c && c.img) || null : (typeOv[id] || {}).img || null, shape: (c && c.shape) || "tri" };
+  $("hType").textContent = !t ? "Yeni uyarı türü" : t.ad;
+  $("rName").hidden = !isUser; $("rShape").hidden = !isUser; $("rLimQ").hidden = !isUser;
+  $("tName").value = c ? c.ad : ""; $("tTxt").value = c ? c.txt || "" : "";
+  $("tRange").value = String(t ? t.range : 400); $("tVoice").checked = t ? t.voice : true; $("tLim").checked = c ? !!c.lim : false;
+  $("tDel").hidden = !t || (!isUser && !typeOv[id]);
+  $("tDel").textContent = isUser ? "Türü sil" : "Varsayılana dön";
+  $("sTypes").hidden = true; $("sType").hidden = false; typePrev();
+}
+function typePrev() {
+  const c = tCtx; if (!c) return;
+  for (const b of $("tShape").children) b.setAttribute("aria-pressed", b.dataset.v === c.shape);
+  $("tImgDel").hidden = !c.img;
+  $("tPrev").innerHTML = c.img ? imgIcon(c.img) : c.isUser ? SHAPES[c.shape].mk(esc($("tTxt").value.trim() || "!")) : BT[c.id].ic;
+}
+$("tShape").innerHTML = Object.entries(SHAPES).map(([k, v]) => `<button type="button" data-v="${k}" aria-label="${esc(v.ad)}">${v.mk("A")}</button>`).join("");
+$("tShape").onclick = e => { const b = e.target.closest("button"); if (!b || !tCtx) return; tCtx.shape = b.dataset.v; tCtx.img = null; typePrev(); };
+$("tTxt").oninput = typePrev;
+function fileToIcon(file) {
+  return new Promise((res, rej) => {
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const N = 128, c = document.createElement("canvas"); c.width = c.height = N; const x = c.getContext("2d");
+      const k = Math.min(N / im.width, N / im.height), w = im.width * k, h = im.height * k;
+      x.drawImage(im, (N - w) / 2, (N - h) / 2, w, h); URL.revokeObjectURL(u);
+      res(/png|webp|gif/.test(file.type) ? c.toDataURL("image/png") : c.toDataURL("image/jpeg", 0.85));
+    };
+    im.onerror = () => { URL.revokeObjectURL(u); rej(new Error("Resim açılamadı")); };
+    im.src = u;
+  });
+}
+$("tImg").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f || !tCtx) return; try { tCtx.img = await fileToIcon(f); typePrev(); } catch (err) { toast(err.message); } };
+$("tImgDel").onclick = () => { if (tCtx) { tCtx.img = null; typePrev(); } };
+$("fType").onsubmit = e => {
+  e.preventDefault(); const c = tCtx; if (!c) return;
+  const range = +$("tRange").value || 400, voice = $("tVoice").checked;
+  if (c.isUser) {
+    const ad = $("tName").value.trim(); if (!ad) { toast("Türe bir ad ver."); $("tName").focus(); return; }
+    let rec = c.id && ctypes.find(x => x.id === c.id);
+    if (!rec) { rec = { id: "c_" + uid() }; ctypes.push(rec); }
+    Object.assign(rec, { ad, shape: c.shape, txt: $("tTxt").value.trim().slice(0, 4), img: c.img || undefined, range, voice, lim: $("tLim").checked });
+    if (!rec.img) delete rec.img;
+  } else {
+    const o = {}; if (c.img) o.img = c.img; if (range !== BT[c.id].range) o.range = range; if (!voice) o.voice = false;
+    if (Object.keys(o).length) typeOv[c.id] = o; else delete typeOv[c.id];
+  }
+  saveTypes(); $("sType").hidden = true; toast("Tür kaydedildi."); openTypes();
+};
+$("tDel").onclick = () => {
+  const c = tCtx; if (!c || !c.id) return; $("sType").hidden = true;
+  if (!c.isUser) { const old = typeOv[c.id]; delete typeOv[c.id]; saveTypes(); openTypes(); toast("Varsayılan simge ve ayarlara dönüldü.", "Geri al", () => { typeOv[c.id] = old; saveTypes(); openTypes(); }); return; }
+  const rec = ctypes.find(x => x.id === c.id), used = points.filter(p => p.t === c.id);
+  ctypes = ctypes.filter(x => x.id !== c.id); points = points.filter(p => p.t !== c.id);
+  saveTypes(); savePoints(); openTypes();
+  toast(`“${rec.ad}” silindi${used.length ? `, bu türdeki ${used.length} uyarı da` : ""}.`, "Geri al", () => { ctypes.push(rec); points.push(...used); saveTypes(); savePoints(); openTypes(); });
+};
+$("tCancel").onclick = () => { $("sType").hidden = true; openTypes(); };
+$("tNew").onclick = () => openType(null);
+$("tClose").onclick = () => { $("sTypes").hidden = true; };
+$("mTypes").onclick = () => { $("sMenu").hidden = true; openTypes(); };
+
 /* ---------- alt çubuk ---------- */
-$("quick").innerHTML = QUICK.map(t => `<button data-t="${t}">${T[t].ic}${esc(T[t].kisa || T[t].ad)}</button>`).join("");
+function renderQuick() { $("quick").innerHTML = QUICK.map(t => `<button data-t="${t}">${T[t].ic}${esc(T[t].kisa || T[t].ad)}</button>`).join(""); }
+renderQuick();
 $("quick").onclick = e => { const b = e.target.closest("button"); if (b) quickAdd(b.dataset.t); };
 $("bFollow").onclick = () => setFollow(true);
 $("bAdd").onclick = () => startPick("Haritayı kaydır, artı işaretini uyarının yerine getir. (Haritada uzun basmak da olur.)", c => openAdd({ lat: c.lat, lon: c.lng }));

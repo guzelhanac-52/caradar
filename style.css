@@ -188,3 +188,15 @@ hr{border:0;border-top:1px solid var(--line);margin:2px 0}
 @media (max-width:420px){.big-ic,.big-ic svg{width:84px;height:84px}.big-lim{left:70px}.big-d{font-size:38px}}
 @media (orientation:landscape) and (max-height:520px){.big-ic,.big-ic svg{width:70px;height:70px}.big-lim{left:58px;width:36px;height:36px;font-size:16px}.big-d{font-size:32px}}
 .leaflet-control-rotate{display:none}
+
+/* Uyarı türleri */
+.tprev{display:grid;place-items:center;padding:4px}
+.tprev svg{width:96px;height:96px}
+.tshape-wrap{display:grid;gap:8px}
+.tshape{display:flex;gap:8px;flex-wrap:wrap}
+.tshape button{border:1px solid var(--line);background:var(--panel-2);border-radius:12px;width:56px;height:56px;display:grid;place-items:center}
+.tshape button svg{width:40px;height:40px}
+.tshape button[aria-pressed="true"]{border-color:#4fb3ff;background:#173047}
+.it>span:empty{display:none}
+#typeList .it{grid-template-columns:34px minmax(0,1fr) auto}
+.types .tp{font-size:12px;line-height:1.2;text-align:center}
