@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Caradar</title>
+<meta name="theme-color" content="#0b1216">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map" aria-label="Harita"></div>
+
+<div id="hud">
+  <div id="next"></div>
+  <div id="speed">
+    <div class="limit none" id="limit">–</div>
+    <span class="lim-note" id="limNote" hidden>tahmin</span>
+    <div class="card cur" id="curBox"><b id="cur">–</b><small>KM/S</small></div>
+  </div>
+</div>
+<div id="banner" role="status" aria-live="assertive"></div>
+
+<div id="cross" hidden><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="8" fill="none" stroke="#fff" stroke-width="5"/><circle cx="22" cy="22" r="8" fill="none" stroke="#1d5bb8" stroke-width="3"/><path d="M22 2v10M22 32v10M2 22h10M32 22h10" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M22 2v10M22 32v10M2 22h10M32 22h10" stroke="#1d5bb8" stroke-width="2.5" stroke-linecap="round"/></svg></div>
+<div id="pickbar" hidden><div class="card"><p id="pickTxt">Haritayı kaydır, artı işaretini uyarının yerine getir.</p><button class="btn" id="pickCancel">Vazgeç</button><button class="btn pri" id="pickOk">Burası</button></div></div>
+
+<div id="dock">
+  <div class="card dock-in">
+    <div class="road"><span id="road">Konum bekleniyor…</span><small id="roadSub"></small></div>
+    <div class="status" id="status"></div>
+    <div class="quick" id="quick" aria-label="Bulunduğun yere hızlı uyarı ekle"></div>
+    <div class="bar">
+      <button id="bFollow" aria-pressed="true"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="8"/></svg><span>Takip</span></button>
+      <button id="bAdd" class="add"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Uyarı ekle</span></button>
+      <button id="bList"><svg class="i" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Uyarılarım</span></button>
+      <button id="bSound" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg><span>Ses</span></button>
+      <button id="bMenu"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Ayarlar</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- Uyarı ekleme / düzenleme -->
+<div class="sheet" id="sAdd" hidden>
+  <form class="sheet-in" id="fAdd" role="dialog" aria-labelledby="hAdd">
+    <h2 id="hAdd">Uyarı ekle</h2>
+    <div class="types" id="types"></div>
+    <div class="row" id="rLimit"><label for="iLimit">Hız sınırı</label><input class="in num" id="iLimit" type="number" inputmode="numeric" min="10" max="150" step="10" placeholder="km/s"></div>
+    <input class="in" id="iNote" maxlength="80" placeholder="Not (isteğe bağlı), ör. köprü çıkışı, sağ şerit">
+    <label class="chk" id="rDir"><input type="checkbox" id="iDir"> <span id="dirTxt">Sadece bu yönde uyar</span></label>
+    <div class="row"><button type="button" class="btn del" id="aDel" hidden>Sil</button><button type="button" class="btn grow" id="aCancel">Vazgeç</button><button class="btn pri grow" id="aSave">Kaydet</button></div>
+  </form>
+</div>
+
+<!-- Uyarılarım -->
+<div class="sheet" id="sList" hidden>
+  <div class="sheet-in" role="dialog" aria-labelledby="hList">
+    <h2 id="hList">Uyarılarım</h2>
+    <p id="listSum"></p>
+    <div class="list" id="list"></div>
+    <hr>
+    <p>Yedek: uyarılarını başka telefona taşımak ya da saklamak için.</p>
+    <div class="row"><button class="btn grow" id="exCopy">Panoya kopyala</button><button class="btn grow" id="exFile">Dosya indir</button><label class="btn grow" for="imFile" style="text-align:center">Dosyadan yükle</label><input type="file" id="imFile" accept=".json,application/json" hidden></div>
+    <textarea class="in" id="imTxt" placeholder="…ya da yedek metnini buraya yapıştır" aria-label="Yedek metni"></textarea>
+    <div class="row"><button class="btn grow" id="imGo">Yapıştırılanı yükle</button><button class="btn grow" id="lClose">Kapat</button></div>
+  </div>
+</div>
+
+<!-- Ayarlar -->
+<div class="sheet" id="sMenu" hidden>
+  <div class="sheet-in" role="dialog" aria-labelledby="hMenu">
+    <h2 id="hMenu">Ayarlar</h2>
+    <div class="row"><label>Harita</label><div class="seg" id="segTheme"><button data-v="auto">Otomatik</button><button data-v="day">Gündüz</button><button data-v="night">Gece</button></div></div>
+    <div class="row"><label for="iTol">Hız aşımı payı</label><input class="in num" id="iTol" type="number" inputmode="numeric" min="0" max="20"><span class="status">km/s üstünde bip</span></div>
+    <label class="chk"><input type="checkbox" id="oOsm"> OSM'deki radarları da göster ve uyar</label>
+    <label class="chk"><input type="checkbox" id="oSig"> Trafik ışıklarını göster</label>
+    <label class="chk"><input type="checkbox" id="oBump"> OSM'deki kasisleri göster ve uyar</label>
+    <label class="chk"><input type="checkbox" id="oLanes"> Şerit bilgisini göster</label>
+    <hr>
+    <p>Test sürüşü: haritaya dokunarak bir yol çiz, sanal araç o yolda gitsin. Uyarıları evden denemek için.</p>
+    <div class="row"><div class="seg" id="segSim"><button data-v="30">30</button><button data-v="50">50</button><button data-v="70">70</button><button data-v="90">90</button><button data-v="120">120</button></div><button class="btn grow" id="simGo">Test sürüşü çiz</button></div>
+    <button class="btn" id="simStop" hidden>Test sürüşünü bitir, GPS'e dön</button>
+    <hr>
+    <p id="osmInfo"></p>
+    <div class="row"><button class="btn grow" id="osmReload">Bölge verisini yenile</button><button class="btn grow" id="mClose">Kapat</button></div>
+    <p style="font-size:12px">Harita ve yol verisi © OpenStreetMap katkıcıları. Uyarılar yardımcıdır; trafik işaretleri ve kurallar esastır.</p>
+  </div>
+</div>
+
+<div id="start">
+  <div class="start-in">
+    <svg class="logo" viewBox="0 0 96 96"><rect width="96" height="96" rx="22" fill="#1d5bb8"/><path d="M48 14 22 82l26-14 26 14z" fill="#fff"/><circle cx="48" cy="50" r="30" fill="none" stroke="#f3b13a" stroke-width="5" stroke-dasharray="10 9"/></svg>
+    <h1>Caradar</h1>
+    <p>Kendi radar, kasis ve tehlike noktalarını haritaya ekle; yaklaşınca sesli uyarsın.</p>
+    <button class="btn pri" id="goGps">Sürüşe başla</button>
+    <button class="btn" id="goSim">Konumsuz aç (harita / test)</button>
+    <small>Konum izni ve ekranın açık kalması istenecek. Sesli uyarı için telefonun sesi açık olsun.</small>
+  </div>
+</div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

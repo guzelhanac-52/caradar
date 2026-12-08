@@ -1,0 +1,31 @@
+// Caradar service worker: uygulama kabuğu önbellekte, harita karoları gezdikçe önbelleğe alınır (çevrimdışı yardım).
+const APP = "cr-app-v1", TILES = "cr-tiles-v1", MAX_TILES = 4000;
+const SHELL = ["./", "index.html", "style.css", "app.js", "vendor/leaflet.js", "vendor/leaflet.css", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png"];
+self.addEventListener("install", e => { e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
+self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== APP && k !== TILES).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
+let trimming = false;
+async function trim() {
+  if (trimming) return; trimming = true;
+  try { const c = await caches.open(TILES); const ks = await c.keys(); for (let i = 0; i < ks.length - MAX_TILES; i++) await c.delete(ks[i]); } finally { trimming = false; }
+}
+self.addEventListener("fetch", e => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== "GET") return;
+  if (u.hostname === "tile.openstreetmap.org") {
+    e.respondWith(caches.open(TILES).then(async c => {
+      const hit = await c.match(e.request);
+      if (hit) return hit;
+      try { const r = await fetch(e.request); if (r.ok) { c.put(e.request, r.clone()); if (Math.random() < 0.05) trim(); } return r; }
+      catch (err) { return hit || Response.error(); }
+    }));
+    return;
+  }
+  if (u.origin === location.origin) {
+    // önce ağ (güncelleme gelsin), ağ yoksa önbellek
+    e.respondWith(fetch(e.request).then(r => { if (r.ok) caches.open(APP).then(c => c.put(e.request, r.clone())); return r; }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+    return;
+  }
+  if (u.hostname === "fonts.googleapis.com" || u.hostname === "fonts.gstatic.com") {
+    e.respondWith(caches.open(APP).then(async c => (await c.match(e.request)) || fetch(e.request).then(r => { c.put(e.request, r.clone()); return r; })));
+  }
+});
