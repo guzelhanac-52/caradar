@@ -96,7 +96,7 @@ const userTypes = () => Object.keys(BT).concat(ctypes.filter(c => c && T[c.id]).
 const QUICK = ["radar", "seyyar", "polis", "kasis", "kaza"];
 
 /* ---------- durum ---------- */
-const DEF_SET = { theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, sound: false, simV: 50, up: "hdg", tilt: true };
+const DEF_SET = { theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, prov: true, sound: false, simV: 50, up: "hdg", tilt: true };
 let set = Object.assign({}, DEF_SET, store.get("set", {}));
 let points = store.get("points", []);
 if (!Array.isArray(points)) points = [];
@@ -387,6 +387,36 @@ function speakFor(items, f, roadLim) {
   const now = Date.now(); for (const [k, t] of spoken) if (now - t > 4 * 60 * 1000) spoken.delete(k);
 }
 
+/* ---------- il sınırı tabelası ---------- */
+// Her ~1 km'de Overpass'a "bu nokta hangi ilde" diye sorulur; il değişince mavi il sınırı levhası çıkar.
+let prov = store.get("prov", null), provShow = null, provAt = null, provBusy = false;
+const trUp = t => t.toLocaleUpperCase("tr");
+function provSign(name) {
+  const n = trUp(name), w = Math.max(250, n.length * 19 + 40);
+  return `<svg viewBox="0 0 ${w} 100" class="prov-sv"><rect x="2" y="2" width="${w - 4}" height="96" rx="10" fill="#1d5bb8"/><rect x="7" y="7" width="${w - 14}" height="86" rx="7" fill="none" stroke="#fff" stroke-width="3"/><text x="${w / 2}" y="45" font-size="27" font-weight="700" font-family="Arial,Helvetica,sans-serif" letter-spacing="3" text-anchor="middle" fill="#fff">${esc(n)}</text><text x="${w / 2}" y="79" font-size="24" font-family="Arial,Helvetica,sans-serif" letter-spacing="1.5" text-anchor="middle" fill="#fff">İl sınırı</text></svg>`;
+}
+async function provCheck(f) {
+  if (!set.prov || provBusy || (provAt && (dist(f.lat, f.lon, provAt.lat, provAt.lon) < 1000 || (f.ts || Date.now()) - provAt.t < 30000))) return;
+  provBusy = true; provAt = { lat: f.lat, lon: f.lon, t: f.ts || Date.now() };
+  const q = `[out:json][timeout:20];is_in(${f.lat.toFixed(5)},${f.lon.toFixed(5)})->.a;area.a["boundary"="administrative"]["admin_level"="4"];out tags;`;
+  try {
+    for (let k = 0; k < OVP.length; k++) {
+      try {
+        const r = await fetch(OVP[(ovpIdx + k) % OVP.length], { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const a = ((await r.json()).elements || [])[0]; if (!a || !a.tags) return;
+        const name = (a.tags["name:tr"] || a.tags.name || "").replace(/\s+(İli|ili)$/, "").trim(); if (!name) return;
+        if (prov && prov !== name) { provShow = { name, until: Date.now() + 15000 }; say(`${name} il sınırı.`); }
+        prov = name; store.set("prov", prov); return;
+      } catch (e) { console.warn("il", e); }
+    }
+  } finally { provBusy = false; }
+}
+function provCard() {
+  if (!provShow || Date.now() > provShow.until) return "";
+  return `<div class="card prov">${provSign(provShow.name)}</div>`;
+}
+
 /* ---------- ortalama hız tespit ---------- */
 // "Başlangıç" tabelasından geçince ölçüm başlar, ilk "son" tabelasında biter. Rota varsa kalan mesafe rotadan bulunur.
 let corr = null, corrDone = null, odo = 0, odoT = 0;
@@ -485,7 +515,7 @@ function onFix(f) {
   if (follow) followTo(v);
   turnMe();
 
-  corridor(v);
+  corridor(v); provCheck(v);
   const items = aheadList(v);
   renderHud(v, R, items);
   speakFor(items, v, R && !R.est ? R.lim : null);
@@ -556,7 +586,7 @@ function renderHud(f, R, items) {
 
   let top = items.filter(i => i.c.t !== "isik" || i.d < 200);
   // yaklaşılan ilk tabela/uyarı büyür
-  let html = navCard();
+  let html = navCard() + provCard();
   const bg = top[0] && top[0].ty.hot && top[0].d < top[0].ty.hot ? top[0] : null;
   if (bg) {
     const sub = [bg.c.note || "", bg.c.t === "osmcam" ? "OpenStreetMap" : "", bg.c.t === "avgA" && bg.c.lim ? "Sınır " + bg.c.lim : ""].filter(Boolean).join(" · ");
@@ -871,7 +901,7 @@ function openMenu() {
   for (const b of $("segTheme").children) b.setAttribute("aria-pressed", b.dataset.v === set.theme);
   for (const b of $("segSim").children) b.setAttribute("aria-pressed", +b.dataset.v === set.simV);
   for (const b of $("segUp").children) b.setAttribute("aria-pressed", b.dataset.v === set.up);
-  $("iTol").value = set.tol; $("oTilt").checked = set.tilt; $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oBump").checked = set.bump; $("oLanes").checked = set.lanes;
+  $("iTol").value = set.tol; $("oTilt").checked = set.tilt; $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oBump").checked = set.bump; $("oLanes").checked = set.lanes; $("oProv").checked = set.prov;
   if (!$("osmInfo").textContent) $("osmInfo").textContent = osmNodes.length ? `Kayıtlı OSM noktası: ${osmNodes.length}. Yol verisi konum gelince indirilir.` : "OSM verisi konum gelince indirilir.";
   $("sMenu").hidden = false;
 }
@@ -880,6 +910,7 @@ $("segSim").onclick = e => { const b = e.target.closest("button"); if (!b) retur
 $("segUp").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.up = b.dataset.v; saveSet(); applyUp(); if (follow && posView) followTo(posView); openMenu(); };
 $("iTol").onchange = e => { set.tol = Math.max(0, Math.min(30, +e.target.value || 0)); saveSet(); };
 $("oTilt").onchange = e => { set.tilt = e.target.checked; saveSet(); applyTilt(follow); };
+$("oProv").onchange = e => { set.prov = e.target.checked; saveSet(); };
 for (const [id, k] of [["oOsm", "osm"], ["oSig", "sig"], ["oBump", "bump"], ["oLanes", "lanes"]]) $(id).onchange = e => { set[k] = e.target.checked; saveSet(); drawOsm(true); };
 $("simGo").onclick = () => { $("sMenu").hidden = true; beginSimDraw(); };
 $("simStop").onclick = () => { $("sMenu").hidden = true; stopSim(); };
@@ -985,5 +1016,5 @@ drawUser(); drawOsm(true);
 $("goGps").onclick = () => { unlockAudio(); $("start").hidden = true; startGps(); keepAwake(); renderStatus(); };
 $("goSim").onclick = () => { unlockAudio(); $("start").hidden = true; setFollow(false); renderStatus(); };
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => { });
-window.YR = { get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
+window.YR = { provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
 }

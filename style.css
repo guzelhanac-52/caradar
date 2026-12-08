@@ -200,3 +200,5 @@ hr{border:0;border-top:1px solid var(--line);margin:2px 0}
 .it>span:empty{display:none}
 #typeList .it{grid-template-columns:34px minmax(0,1fr) auto}
 .types .tp{font-size:12px;line-height:1.2;text-align:center}
+.prov{padding:8px;display:grid;place-items:center;background:transparent;border:0;box-shadow:none;animation:pop .25s ease-out}
+.prov-sv{width:min(320px,100%);height:auto;filter:drop-shadow(0 4px 10px rgba(0,0,0,.5))}
