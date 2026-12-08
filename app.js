@@ -731,7 +731,7 @@ function buildNav(rt, dest) {
     acc += st.distance;
   }
   if (steps.length) steps[steps.length - 1].s = total;
-  nav = { dest, coords, cum, total, dur: rt.duration, steps, idx: 0, s: 0, off: 0, offN: 0, lastReq: Date.now(), start: Date.now(), near: new Map() };
+  nav = { dest, coords, cum, total, dur: rt.duration, steps, idx: 0, s: 0, off: 0, offN: 0, lastReq: Date.now(), start: (nav && nav.start) || Date.now(), near: new Map() };
   lyRoute.clearLayers();
   const lnPass = L.polyline([], { color: "#8a96a3", weight: 7, opacity: .85, interactive: false }).addTo(lyRoute);
   const lnCase = L.polyline(coords, { color: "#0b3d7a", weight: 10, opacity: .55, interactive: false }).addTo(lyRoute);
@@ -790,7 +790,7 @@ function navUpdate(f) {
   if (p.d > 45 && (f.acc || 0) < 60) nav.offN++; else { nav.offN = 0; if (p.s >= nav.s - 30) { nav.s = p.s; nav.idx = p.i; splitRoute(); } }
   if (nav.offN >= 3 && !navBusy && Date.now() - nav.lastReq > 12000) { say("Rotadan çıktın."); routeTo(nav.dest, { quiet: true }); return; }
   const rem = Math.max(0, nav.total - nav.s);
-  if (rem < 30 && nav.offN === 0) { say("Hedefe vardın."); toast("Hedefe vardın."); endNav(true); return; }
+  if (rem < 30 && nav.offN === 0) { const t0 = nav.start; say("Varış yerine ulaştınız."); endNav(true); showArrive(t0); return; }
   // sıradaki manevra
   let ni = nav.steps.findIndex(st => st.s > nav.s + 3 && !silentStep(st));
   const st = ni >= 0 ? nav.steps[ni] : null;
@@ -813,6 +813,15 @@ function navCard() {
   const d = st.s - nav.s, road = st.type === "arrive" ? "" : (st.ref && st.name ? st.ref + " · " + st.name : st.name || st.ref);
   return `<div class="card man"><div class="man-ic">${stepIcon(st)}</div><div><div class="man-d">${fmtD(d)}</div><div class="man-t">${esc(st.type === "arrive" ? "Hedefe varış" : stepText(st))}${road ? `<small>${esc(road)}</small>` : ""}</div>${nav.eta ? `<div class="man-eta">${esc(nav.eta)}</div>` : ""}</div></div>`;
 }
+// Varınca üstte "Varış yerine ulaştınız" kartı; Tamam'a basılmazsa 15 sn sonra kendiliğinden kapanır
+let arriveT = null;
+function showArrive(t0) {
+  const now = new Date(), mins = Math.max(1, Math.round((now - t0) / 60000));
+  $("arrSub").textContent = `Varış ${now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })} · yolculuk ${mins < 60 ? mins + " dk" : Math.floor(mins / 60) + " sa " + (mins % 60) + " dk"}`;
+  $("arrive").hidden = false; clearTimeout(arriveT); arriveT = setTimeout(hideArrive, 15000);
+}
+function hideArrive() { clearTimeout(arriveT); $("arrive").hidden = true; }
+$("arrOk").onclick = hideArrive;
 // Navigasyonda alttaki çubuk gizlenir; sağ altta yalnız "Uyarı ekle" ve "Rotayı bitir" kalır
 function setNavMode(on) { document.body.classList.toggle("navmode", on); $("navFab").hidden = !on; if (!on) setAddPop(false); }
 $("fabAdd").onclick = () => setAddPop($("addPop").hidden);
@@ -1075,5 +1084,5 @@ drawUser(); drawOsm(true);
 $("goGps").onclick = () => { unlockAudio(); $("start").hidden = true; startGps(); keepAwake(); renderStatus(); };
 $("goSim").onclick = () => { unlockAudio(); $("start").hidden = true; setFollow(false); renderStatus(); };
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => { });
-window.YR = { map, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
+window.YR = { map, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
 }
