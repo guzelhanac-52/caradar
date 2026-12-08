@@ -549,11 +549,11 @@ function onFix(f) {
 
   const ll = [v.lat, v.lon];
   if (!meMk) { meMk = L.marker(ll, { icon: meIcon, interactive: false, zIndexOffset: 1000 }).addTo(map); accC = L.circle(ll, { radius: f.acc || 10, stroke: false, fillColor: "#1d5bb8", fillOpacity: .12, interactive: false }).addTo(map); }
-  meMk.setLatLng(ll); accC.setLatLng([f.lat, f.lon]).setRadius(Math.min(f.acc || 10, 200));
-  if (v.hdg != null) meHdg = v.hdg;
+  accC.setLatLng([f.lat, f.lon]).setRadius(Math.min(f.acc || 10, 200));
   navUpdate(v);
+  glideTo(v);
   if (follow) followTo(v);
-  turnMe();
+  drawOsm();
 
   corridor(v); provCheck(v);
   const items = aheadList(v);
@@ -581,30 +581,95 @@ function autoZoom(f) {
 }
 const TILT = 50;
 function applyTilt(on) { if (!map.setPitch) return; const want = on && set.tilt ? TILT : 0; if (Math.abs(map.getPitch() - want) > 1) map.setPitch(want, { animate: true, duration: 0.6 }); }
+// Kamera hedefi her konumda güncellenir; asıl hareket aşağıdaki akıcı döngüde (kare kare) yapılır
+let camZ = null, camMoving = false, camMoveT = 0;
 function followTo(f) {
-  const z = manualZoom ?? autoZoom(f);
-  const moving = f.hdg != null && f.spd > 2;
+  camZ = manualZoom ?? autoZoom(f);
   applyTilt(true);
-  // gidiş yönü yukarı: harita, gidiş yönünün tersi kadar döner (küçük titremeler yumuşatılır)
-  if (set.up === "hdg" && moving) {
-    const cur = map.getBearing(), want = -f.hdg, dd = adiff(cur, want);
-    if (Math.abs(dd) > 3) map.setBearing(cur + dd * (Math.abs(dd) > 60 ? 1 : 0.6));
-  } else applyUp();
-  let c = L.latLng(f.lat, f.lon);
-  if (moving) {
-    // aracın önünü daha çok göster: merkez, gidiş yönünde ekranın ~%22'si kadar ileride
-    const sz = map.getSize(), mpp = 156543.03 * Math.cos(f.lat * D2R) / Math.pow(2, z), off = Math.min(sz.x, sz.y) * (map.getPitch && map.getPitch() > 5 ? 0.26 : 0.22) * mpp;
-    c = L.latLng(f.lat + Math.cos(f.hdg * D2R) * off / 110540, f.lon + Math.sin(f.hdg * D2R) * off / (111320 * Math.cos(f.lat * D2R)));
-  }
-  progMove = true; map.setView(c, z, { animate: true, duration: 0.6 });
+  if (!disp) glideTo(f, true);
+  camFrame(true);
 }
-map.on("moveend", () => { progMove = false; drawOsm(); });
+map.on("moveend", () => { progMove = false; if (!camMoving) drawOsm(); });
+
+/* ---------- akıcı hareket ----------
+   GPS saniyede bir gelir. Ok ve harita, iki konum arasında kare kare kayar: her yeni konumda
+   "bir sonraki konum gelene kadar aracın varacağı yer" tahmin edilir (rotadaysa rota boyunca,
+   değilse gidiş yönünde) ve oraya doğru yumuşakça gidilir. Gelen her yeni konum tahmini düzeltir. */
+let disp = null, glide = null, fixGap = 1, lastFixT = 0;
+function routePt(s) {
+  const i = segAt(Math.max(0, Math.min(nav.total, s))), a = nav.coords[i], b = nav.coords[i + 1] || a;
+  const L0 = (nav.cum[i + 1] ?? nav.cum[i]) - nav.cum[i] || 1, t = Math.max(0, Math.min(1, (s - nav.cum[i]) / L0));
+  return { lat: a[0] + (b[0] - a[0]) * t, lon: a[1] + (b[1] - a[1]) * t, hdg: brg(a[0], a[1], b[0], b[1]) };
+}
+function glideTo(v, jump) {
+  const now = performance.now();
+  if (lastFixT) fixGap = Math.max(0.4, Math.min(2, fixGap * 0.7 + (now - lastFixT) / 1000 * 0.3));
+  lastFixT = now;
+  const moving = v.spd > 1.5 && v.hdg != null, lead = moving ? Math.min(60, v.spd * fixGap) : 0;
+  const onR = nav && nav.offN === 0 && nav.off < 30;
+  let to;
+  if (onR) { const s1 = Math.min(nav.total, nav.s + lead); to = Object.assign(routePt(s1), { s: s1 }); if (!moving) to.hdg = v.hdg ?? to.hdg; }
+  else to = { lat: v.lat + Math.cos((v.hdg || 0) * D2R) * lead / 110540, lon: v.lon + Math.sin((v.hdg || 0) * D2R) * lead / (111320 * Math.cos(v.lat * D2R)), hdg: v.hdg };
+  if (!disp || jump || dist(disp.lat, disp.lon, to.lat, to.lon) > 150) {
+    disp = { lat: to.lat, lon: to.lon, s: to.s ?? null, hdg: to.hdg ?? (disp && disp.hdg), camH: to.hdg ?? (disp && disp.camH) ?? 0 }; glide = null; drawMe(); return;
+  }
+  const from = { lat: disp.lat, lon: disp.lon };
+  // rotadaysak başlangıç da rota üzerinden alınır ki köşelerde kestirme yapmasın
+  if (onR && disp.s != null && Math.abs(disp.s - nav.s) < 120) from.s = disp.s;
+  glide = { from, to, t0: now, dur: fixGap * 1000 };
+}
+function stepGlide(now) {
+  if (!glide) return false;
+  const k = Math.min(1, (now - glide.t0) / glide.dur), { from, to } = glide;
+  if (from.s != null && to.s != null && nav) { const p = routePt(from.s + (to.s - from.s) * k); disp.lat = p.lat; disp.lon = p.lon; disp.s = from.s + (to.s - from.s) * k; if (to.hdg != null) disp.hdg = p.hdg; }
+  else { disp.lat = from.lat + (to.lat - from.lat) * k; disp.lon = from.lon + (to.lon - from.lon) * k; disp.s = to.s ?? null; if (to.hdg != null) disp.hdg = to.hdg; }
+  if (k >= 1) glide = null;
+  return true;
+}
+function drawMe() {
+  if (!meMk || !disp) return;
+  meMk.setLatLng([disp.lat, disp.lon]);
+  if (disp.hdg != null) meHdg = disp.hdg;
+  turnMe();
+}
+// Kamera: aracı takip eder, gidiş yönünü yumuşakça çevirir, yakınlığı yavaşça değiştirir
+function camFrame(force, dt) {
+  if (!follow || !disp || pickCb || simDraw || camZ == null) return;
+  const v = posView || disp, moving = v.spd > 2 && disp.hdg != null;
+  dt = dt || 0.016;
+  if (moving && disp.hdg != null) disp.camH = disp.camH == null ? disp.hdg : (disp.camH + adiff(disp.camH, disp.hdg) * (1 - Math.exp(-dt / 0.45)) + 360) % 360;
+  if (set.up === "hdg" && moving) { const want = -disp.camH; if (Math.abs(adiff(map.getBearing(), want)) > 0.3) map.setBearing(want); }
+  else if (set.up === "north" && map.getBearing() !== 0) map.setBearing(0);
+  const zc = map.getZoom(), z = Math.abs(camZ - zc) < 0.01 ? camZ : zc + (camZ - zc) * (1 - Math.exp(-dt / 0.6));
+  let c = L.latLng(disp.lat, disp.lon);
+  if (moving) {
+    const sz = map.getSize(), mpp = 156543.03 * Math.cos(disp.lat * D2R) / Math.pow(2, z), off = Math.min(sz.x, sz.y) * (map.getPitch && map.getPitch() > 5 ? 0.26 : 0.22) * mpp, h = disp.camH ?? disp.hdg;
+    c = L.latLng(disp.lat + Math.cos(h * D2R) * off / 110540, disp.lon + Math.sin(h * D2R) * off / (111320 * Math.cos(disp.lat * D2R)));
+  }
+  const cur = map.getCenter();
+  if (!force && Math.abs(cur.lat - c.lat) < 1e-7 && Math.abs(cur.lng - c.lng) < 1e-7 && z === zc) return;
+  const now = performance.now();
+  if (!camMoving) { map._stop(); map._moveStart(z !== zc, false); camMoving = true; camMoveT = now; }
+  progMove = true; map._move(c, z);
+  // haritanın karoları ve katmanları kendini yenilesin diye hareket arada bir "bitirilir"
+  if (now - camMoveT > 500) camEnd();
+}
+function camEnd() { if (!camMoving) return; camMoving = false; map._moveEnd(true); drawOsm(); }
+let lastFrame = 0, lastSplit = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (document.hidden || now - lastFrame < 30) return; // ~30 kare/sn, pil için
+  const dt = Math.min(0.2, (now - (lastFrame || now)) / 1000); lastFrame = now;
+  if (stepGlide(now)) { drawMe(); if (nav && nav.ln && disp.s != null && now - lastSplit > 150) { lastSplit = now; splitRoute(disp.s); } }
+  if (follow) camFrame(false, dt); else if (camMoving) camEnd();
+}
+requestAnimationFrame(frame);
 map.on("dragstart", () => { if (!pickCb && !simDraw) setFollow(false); });
 // Elle yakınlaştırma yalnız gerçek dokunuş/tekerlek/çift tıklamadan anlaşılır (programın dönüş ve eğme hareketleri sayılmaz)
 let userZoomAt = 0;
 { const el = map.getContainer(); el.addEventListener("wheel", () => userZoomAt = Date.now(), { passive: true }); el.addEventListener("dblclick", () => userZoomAt = Date.now()); el.addEventListener("touchstart", e => { if (e.touches.length > 1) userZoomAt = Date.now(); }, { passive: true }); }
 map.on("zoomend", () => { if (follow && Date.now() - userZoomAt < 2000) manualZoom = map.getZoom(); });
-function setFollow(v) { follow = v; $("bFollow").setAttribute("aria-pressed", v); $("fabCenter").hidden = v; if (v) { manualZoom = null; if (pos) followTo(pos); } }
+function setFollow(v) { if (!v) camEnd(); follow = v; $("bFollow").setAttribute("aria-pressed", v); $("fabCenter").hidden = v; if (v) { manualZoom = null; if (pos) followTo(pos); } }
 
 /* ---------- HUD ---------- */
 function renderHud(f, R, items) {
@@ -763,8 +828,9 @@ function projRoute(lat, lon, from, to) {
   return best;
 }
 // Geçilen kısım gri, önümüzdeki kısım mavi
-function splitRoute() {
-  const c = nav.coords, i = nav.idx, a = c[i], b = c[i + 1] || a, L0 = (nav.cum[i + 1] ?? nav.cum[i]) - nav.cum[i] || 1, t = Math.max(0, Math.min(1, (nav.s - nav.cum[i]) / L0));
+function splitRoute(sv) {
+  if (sv == null) { if (disp && disp.s != null && Math.abs(disp.s - nav.s) < 120) return; sv = nav.s; } // ok kayarken ayrımı kare döngüsü çizer
+  const c = nav.coords, i = segAt(sv), a = c[i], b = c[i + 1] || a, L0 = (nav.cum[i + 1] ?? nav.cum[i]) - nav.cum[i] || 1, t = Math.max(0, Math.min(1, (sv - nav.cum[i]) / L0));
   const m = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   const pass = c.slice(0, i + 1); pass.push(m); const ahead = [m].concat(c.slice(i + 1));
   nav.ln.lnPass.setLatLngs(pass); nav.ln.lnCase.setLatLngs(ahead); nav.ln.lnAhead.setLatLngs(ahead);
@@ -1127,7 +1193,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.15"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.16"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 $("ver").textContent = VERSION;
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
 renderStatus();
@@ -1138,5 +1204,5 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   let reloaded = false, hadCtl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadCtl && !reloaded) { reloaded = true; location.reload(); } });
 }
-window.YR = { map, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
+window.YR = { map, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
 }
