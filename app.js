@@ -171,7 +171,7 @@ function drawUser() {
   lyUser.clearLayers();
   for (const p of points) {
     if (!T[p.t]) continue;
-    if (nav && !fresh.has(p.id) && !onRoute(p.lat, p.lon)) continue;
+    if (nav && !fresh.has(p.id) && !onRoute(p.lat, p.lon, p.dir, ROUTE_TOL_USER)) continue;
     const mk = L.marker([p.lat, p.lon], { icon: pinIcon(icOf(p)), keyboard: false }).addTo(lyUser);
     mk.bindPopup(() => popupFor(p));
   }
@@ -278,11 +278,22 @@ function ingest(j, lat, lon) {
       const t = e.tags || {}; let kind = null;
       if (t.highway === "speed_camera") kind = "K"; else if (t.highway === "traffic_signals") kind = "S"; else if (t.traffic_calming) kind = "B";
       if (!kind) continue;
-      const dir = /^\d+(\.\d+)?$/.test(t.direction || "") ? +t.direction : ({ N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 }[t.direction] ?? null);
-      byId.set(e.id, [e.id, +e.lat.toFixed(6), +e.lon.toFixed(6), kind, parseMax(t.maxspeed), dir]);
+      const dt = t["traffic_signals:direction"] || t["camera:direction"] || t.direction || "";
+      const dir = /^\d+(\.\d+)?$/.test(dt) ? +dt : ({ N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 }[dt] ?? null);
+      // forward/backward: yolun çizim yönüne göre; yön, yol verisi gelince açıya çevrilir
+      const fb = dt === "forward" ? "f" : dt === "backward" ? "b" : null;
+      const old = byId.get(e.id);
+      byId.set(e.id, [e.id, +e.lat.toFixed(6), +e.lon.toFixed(6), kind, parseMax(t.maxspeed), dir ?? (fb && old && old[6] === fb ? old[5] : null), fb]);
     } else if (e.type === "way" && e.geometry) {
       nw.push({ id: e.id, t: e.tags || {}, n: e.nodes || [], g: e.geometry.map(p => [p.lat, p.lon]) });
     }
+  }
+  // forward/backward yönlü ışık ve kameraları, üzerinde durdukları yolun yönünden açıya çevir
+  const pend = new Map(); for (const n of byId.values()) if (n[6] && n[5] == null) pend.set(n[0], n);
+  if (pend.size) for (const w of nw) for (let i = 0; i < w.n.length; i++) {
+    const n = pend.get(w.n[i]); if (!n) continue;
+    const a = w.g[Math.max(0, i - 1)], b = w.g[Math.min(w.g.length - 1, i + 1)]; if (!a || !b || a === b) continue;
+    const bb = brg(a[0], a[1], b[0], b[1]); n[5] = Math.round(n[6] === "f" ? bb : (bb + 180) % 360); pend.delete(n[0]);
   }
   osmNodes = [...byId.values()];
   if (osmNodes.length > 25000) { osmNodes.sort((a, b) => dist(lat, lon, a[1], a[2]) - dist(lat, lon, b[1], b[2])); osmNodes.length = 25000; }
@@ -376,7 +387,7 @@ function candidates() {
   for (const n of osmNodes) {
     const kind = n[3];
     if (kind === "K" && set.osm) out.push({ key: "o" + n[0], t: "osmcam", lat: n[1], lon: n[2], lim: n[4], dir: n[5] });
-    else if (kind === "S" && set.sig) out.push({ key: "o" + n[0], t: "isik", lat: n[1], lon: n[2] });
+    else if (kind === "S" && set.sig) out.push({ key: "o" + n[0], t: "isik", lat: n[1], lon: n[2], dir: n[5] });
     else if (kind === "B" && set.bump) out.push({ key: "o" + n[0], t: "osmbump", lat: n[1], lon: n[2] });
   }
   return out;
@@ -655,7 +666,7 @@ function drawOsm(force) {
     const k = o[3];
     if (k === "K" ? !set.osm : k === "S" ? (!set.sig || map.getZoom() < 15) : (!set.bump || map.getZoom() < 15)) continue;
     if (!b.contains([o[1], o[2]])) continue;
-    if (nav && !onRoute(o[1], o[2])) continue;
+    if (nav && !onRoute(o[1], o[2], o[5], ROUTE_TOL_OSM)) continue;
     if (++n > 400) break;
     const ic = k === "K" ? IC.radar : k === "S" ? IC.isik : IC.kasis;
     const mk = L.marker([o[1], o[2]], { icon: pinIcon(ic, "osm"), keyboard: false }).addTo(lyOsm);
@@ -760,9 +771,14 @@ function splitRoute() {
   nav.ln.lnPass.setLatLngs(pass); nav.ln.lnCase.setLatLngs(ahead); nav.ln.lnAhead.setLatLngs(ahead);
 }
 // Nokta rotaya 30 m'den yakın mı (sonuç önbellekte)
-function onRoute(lat, lon) {
-  if (!nav) return true; const k = lat.toFixed(5) + "," + lon.toFixed(5);
-  let v = nav.near.get(k); if (v == null) { const p = projRoute(lat, lon, 0, nav.coords.length); v = !!p && p.d <= 30; nav.near.set(k, v); }
+// Nokta rotanın tam üstünde mi ve (yönü varsa) bizim gidiş yönümüze mi bakıyor?
+// OSM noktaları yolun çizgisi üzerinde durur: 8 m. Elle eklenenler için 20 m pay.
+const ROUTE_TOL_OSM = 8, ROUTE_TOL_USER = 20;
+function onRoute(lat, lon, dir, tol) {
+  if (!nav) return true; tol = tol || ROUTE_TOL_USER;
+  const k = lat.toFixed(5) + "," + lon.toFixed(5) + "," + (dir ?? "") + "," + tol;
+  let v = nav.near.get(k);
+  if (v == null) { const p = projRoute(lat, lon, 0, nav.coords.length); v = !!p && p.d <= tol && (dir == null || Math.abs(adiff(p.bb, dir)) <= 65); nav.near.set(k, v); }
   return v;
 }
 function segAt(s) { let lo = 0, hi = nav.cum.length - 1; while (lo < hi - 1) { const m = (lo + hi) >> 1; if (nav.cum[m] <= s) lo = m; else hi = m; } return lo; }
@@ -805,7 +821,7 @@ function routeAhead(f) {
     const ty = T[c.t]; if (Math.abs(c.lat - f.lat) > 0.012 || Math.abs(c.lon - f.lon) > 0.016) continue;
     if (dist(f.lat, f.lon, c.lat, c.lon) > ty.range + 50) continue;
     const p = projRoute(c.lat, c.lon, i0, segAt(s0 + ty.range) + 2);
-    if (!p || p.d > 25) continue;
+    if (!p || p.d > (c.p ? ROUTE_TOL_USER : ROUTE_TOL_OSM)) continue;
     const d = p.s - s0; if (d < -5 || d > ty.range) continue;
     if (c.dir != null && Math.abs(adiff(p.bb, c.dir)) > 65) continue;
     list.push({ c, d: Math.max(0, d), ty });
@@ -1046,5 +1062,5 @@ drawUser(); drawOsm(true);
 $("goGps").onclick = () => { unlockAudio(); $("start").hidden = true; startGps(); keepAwake(); renderStatus(); };
 $("goSim").onclick = () => { unlockAudio(); $("start").hidden = true; setFollow(false); renderStatus(); };
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => { });
-window.YR = { provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
+window.YR = { map, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
 }
