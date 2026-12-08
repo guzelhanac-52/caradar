@@ -484,24 +484,16 @@ function corrRemain() {
   }
   return best;
 }
+// Ortalama hız: sağ üstte anlık hızın altında. Sınırın üstündeyse kırmızı çerçeve. Bitince 30 sn sonucu gösterir.
 function renderAvg() {
-  let el = $("avg");
-  if (!corr && !(corrDone && odoT - corrDone.at < 30)) { if (el) el.remove(); return; }
-  if (!el) { el = document.createElement("div"); el.id = "avg"; el.className = "card"; }
-  $("next").appendChild(el);
-  const cell = (k, v, cls) => `<div><div class="k">${k}</div><div class="v ${cls || ""}">${v}</div></div>`;
-  if (corr) {
-    const tt = Math.max(1, odoT - corr.t0), dd = odo - corr.o0, avg = dd / tt * 3.6, lim = corr.lim, rem = corrRemain();
-    let third = cell("Geçen", fmtD(dd));
-    if (rem != null && lim) {
-      const remT = (dd + rem) / (lim / 3.6) - tt;
-      third = cell("Gidebileceğin", remT <= 0 ? "aşıldı" : Math.round(Math.min(lim * 1.5, rem / remT * 3.6)), remT <= 0 ? "bad" : "");
-    }
-    el.innerHTML = `<div class="h">Ortalama hız denetimi${lim ? " · sınır " + lim : ""}</div>${cell("Ortalaman", Math.round(avg), lim && avg > lim ? "bad" : "ok")}${rem != null ? cell("Kalan", fmtD(rem)) : cell("Süre", Math.floor(tt / 60) + " dk")}${third}`;
-  } else {
-    const ok = !corrDone.lim || corrDone.avg <= corrDone.lim;
-    el.innerHTML = `<div class="h">Ortalama hız denetimi bitti</div>${cell("Ortalaman", Math.round(corrDone.avg), ok ? "ok" : "bad")}${cell("Sınır", corrDone.lim || "–")}${cell("Sonuç", corrDone.lim ? (ok ? "Uygun" : "Aşım") : "–", ok ? "ok" : "bad")}`;
-  }
+  const box = $("avgBox");
+  const showDone = !corr && corrDone && odoT - corrDone.at < 30;
+  if (!corr && !showDone) { box.hidden = true; return; }
+  const avg = corr ? (odo - corr.o0) / Math.max(1, odoT - corr.t0) * 3.6 : corrDone.avg, lim = corr ? corr.lim : corrDone.lim;
+  box.hidden = false;
+  $("avgV").textContent = Math.round(avg);
+  $("avgK").textContent = corr ? "ORT. HIZ" : "SON ORT.";
+  box.classList.toggle("over", !!lim && avg > lim);
 }
 
 /* ---------- ses ---------- */
@@ -677,7 +669,7 @@ function renderHud(f, R, items) {
   $("cur").textContent = kmh;
   // radar 300 m içinde ve kendi sınırı varsa onu göster
   const camNear = items.find(i => i.ty.cam && i.c.lim && i.d < 300);
-  const lim = camNear ? camNear.c.lim : R ? R.lim : null, est = !camNear && R && R.est;
+  const lim = corr && corr.lim ? corr.lim : camNear ? camNear.c.lim : R ? R.lim : null, est = !(corr && corr.lim) && !camNear && R && R.est;
   const le = $("limit"); le.textContent = lim ?? "–"; le.classList.toggle("est", !!est); le.classList.toggle("none", lim == null);
   $("limNote").hidden = !est;
   const over = lim != null && !est && kmh > lim + set.tol;
@@ -704,7 +696,7 @@ function renderHud(f, R, items) {
     return `<div class="card nx${i ? " sm" : ""}${hot ? " hot" : ""}${it.ty.cam ? " cam" : ""}"><div class="ic">${icOf(it.c)}</div><div><b>${esc(it.ty.ad)}</b>${sub && !i ? `<small>${esc(sub)}</small>` : ""}</div><div class="d">${fmtD(it.d)}</div></div>`;
   }).join("");
   if (set.lanes && R && R.tl) html += `<div class="card lanes" aria-label="Şeritler">${R.tl.split("|").slice(0, 7).map(t => `<div class="lane">${arrow(t)}</div>`).join("")}</div>`;
-  const av = $("avg"); $("next").innerHTML = html; if (av) $("next").appendChild(av);
+  $("next").innerHTML = html;
 }
 const AR = { through: "M12 22V4M6 10l6-6 6 6", right: "M9 22v-9q0-5 5-5h6M16 4l4 4-4 4", slight_right: "M9 22v-7l8-8M12 6h5.5v5.5", sharp_right: "M8 22V8l9 10M17 12v6h-6", reverse: "M16 22V10q0-6-5-6t-5 6v5M3 12l3 3 3-3", merge_to_left: "M15 22v-6l-6-6V5M5 9l4-4 4 4" };
 const MIR = { left: "right", slight_left: "slight_right", sharp_left: "sharp_right", merge_to_right: "merge_to_left" };
@@ -1193,7 +1185,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.16"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.17"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 $("ver").textContent = VERSION;
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
 renderStatus();
@@ -1204,5 +1196,5 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   let reloaded = false, hadCtl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadCtl && !reloaded) { reloaded = true; location.reload(); } });
 }
-window.YR = { map, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
+window.YR = { map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
 }

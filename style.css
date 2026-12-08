@@ -235,3 +235,12 @@ h3.sub{margin:4px 0 0;font-size:14px;color:var(--muted);font-weight:600}
 .pin.place{display:grid;place-items:center;background:#173047;border:2px solid #9fd0ff;border-radius:50%;color:#9fd0ff}
 .pin.place svg{width:18px;height:18px}
 .bar{gap:5px}.bar button{padding:6px 2px}.bar button span{white-space:nowrap;font-size:11px;letter-spacing:-.1px}
+
+/* Ortalama hız kutusu (anlık hızın altında) */
+.avgb{padding:5px 0 6px;border:2px solid var(--line)}
+.avgb[hidden]{display:none}
+.avgb small{display:block;font-size:10px;letter-spacing:.06em;color:var(--muted);margin-bottom:2px}
+.avgb b{font-size:30px}
+.cur.avgb.over{background:var(--panel);border:3px solid #ff3b30;box-shadow:0 0 0 2px rgba(255,59,48,.35)}
+.cur.avgb.over small{color:#ffb4b0}
+.cur.avgb.over b{color:#fff}
