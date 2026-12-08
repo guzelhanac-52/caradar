@@ -886,6 +886,7 @@ function beginSimDraw() {
 function cancelSimDraw() { simDraw = null; lySim.clearLayers(); $("pickOk").textContent = "Burası"; endPick(); }
 map.on("click", e => {
   if (!$("addPop").hidden) { setAddPop(false); return; }
+  if (!$("favPop").hidden) { setFavPop(false); return; }
   if (!simDraw) return;
   simDraw.push([e.latlng.lat, e.latlng.lng]); lySim.clearLayers();
   L.polyline(simDraw, { color: "#1d5bb8", weight: 5, opacity: .7 }).addTo(lySim);
@@ -937,13 +938,14 @@ $("list").onclick = e => {
   if (a === "go") { setFollow(false); map.setView([p.lat, p.lon], 17); return; }
   openAdd({ edit: p });
 };
-const backup = () => JSON.stringify({ app: "caradar", v: 2, saved: new Date().toISOString(), points, types: ctypes, typeOv }, null, 1);
+const backup = () => JSON.stringify({ app: "caradar", v: 2, saved: new Date().toISOString(), points, types: ctypes, typeOv, places }, null, 1);
 $("exCopy").onclick = async () => { try { await navigator.clipboard.writeText(backup()); toast("Yedek panoya kopyalandı."); } catch (e) { $("imTxt").value = backup(); $("imTxt").select(); toast("Kopyalanamadı; metni kutudan elle kopyala."); } };
 $("exFile").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([backup()], { type: "application/json" })); a.download = `caradar-${new Date().toLocaleDateString("tr-TR").replace(/\./g, "-")}.json`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
 function importText(txt) {
   let j; try { j = JSON.parse(txt); } catch (e) { toast("Bu metin bir Caradar yedeği değil."); return; }
   const arr = Array.isArray(j) ? j : j.points; if (!Array.isArray(arr)) { toast("Yedekte uyarı bulunamadı."); return; }
   if (j && Array.isArray(j.types)) { const ids = new Set(ctypes.map(c => c.id)); for (const c of j.types) if (c && typeof c.id === "string" && typeof c.ad === "string" && !ids.has(c.id)) { if (c.img && !IMG_RE.test(c.img)) delete c.img; ctypes.push(c); } }
+  if (j && j.places && typeof j.places === "object") { for (const p of PLACES) { const v = j.places[p.k]; if (!places[p.k] && Array.isArray(v) && isFinite(v[0]) && isFinite(v[1])) places[p.k] = [+v[0], +v[1]]; } savePlaces(); }
   if (j && j.typeOv && typeof j.typeOv === "object") for (const [k, o] of Object.entries(j.typeOv)) if (BT[k] && o && !typeOv[k]) { if (o.img && !IMG_RE.test(o.img)) delete o.img; typeOv[k] = o; }
   saveTypes();
   for (const p of arr) if (p && p.t === "avg") { p.t = "avgA"; if (p.lat2 != null) arr.push({ id: p.id + "b", t: "avgB", lat: p.lat2, lon: p.lon2, at: p.at }); delete p.lat2; delete p.lon2; }
@@ -1049,11 +1051,54 @@ $("tNew").onclick = () => openType(null);
 $("tClose").onclick = () => { $("sTypes").hidden = true; };
 $("mTypes").onclick = () => { $("sMenu").hidden = true; openTypes(); };
 
+/* ---------- kayıtlı yerler ---------- */
+const PLACES = [
+  { k: "ev", ad: "Ev", ic: '<path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5.5h4V20"/>' },
+  { k: "is", ad: "İş yeri", ic: '<rect x="3" y="7.5" width="18" height="12" rx="2"/><path d="M8.5 7.5V5.5a1.5 1.5 0 0 1 1.5-1.5h4a1.5 1.5 0 0 1 1.5 1.5v2M3 12.5h18"/>' },
+  { k: "havuz", ad: "Yüzme havuzu", ic: '<path d="M2.5 16c2 0 2-1.3 4-1.3s2 1.3 4 1.3 2-1.3 4-1.3 2 1.3 4 1.3 2-1.3 3-1.3M2.5 20c2 0 2-1.3 4-1.3s2 1.3 4 1.3 2-1.3 4-1.3 2 1.3 4 1.3 2-1.3 3-1.3M8 13V5.5a2 2 0 0 1 4 0M16 13V5.5a2 2 0 0 0-4 0M8 8h8M8 11h8"/>' },
+  { k: "vet", ad: "Veteriner kliniği", ic: '<circle cx="7" cy="9" r="1.8"/><circle cx="11" cy="6" r="1.8"/><circle cx="15.5" cy="6.5" r="1.8"/><circle cx="18.5" cy="10.5" r="1.8"/><path d="M12.5 11.5c-2.6 0-5.5 4-5.5 6.2 0 1.6 1.4 2.3 3 1.8 1-.3 1.7-.5 2.5-.5s1.5.2 2.5.5c1.6.5 3-.2 3-1.8 0-2.2-2.9-6.2-5.5-6.2z"/>' }
+];
+let places = store.get("places", {}); if (!places || typeof places !== "object") places = {};
+const plIc = p => `<svg class="i" viewBox="0 0 24 24">${p.ic}</svg>`;
+function savePlaces() { store.set("places", places); renderPlaceSet(); drawPlaces(); }
+const lyPlace = L.layerGroup().addTo(map);
+function drawPlaces() {
+  lyPlace.clearLayers();
+  for (const p of PLACES) { const v = places[p.k]; if (!v) continue;
+    L.marker(v, { icon: L.divIcon({ className: "pin place", iconSize: [30, 30], iconAnchor: [15, 15], html: plIc(p) }), keyboard: false }).addTo(lyPlace)
+      .bindPopup(() => { const el = document.createElement("div"); el.innerHTML = `<b>${esc(p.ad)}</b>`; const b = document.createElement("button"); b.textContent = "Buraya git"; b.onclick = () => { map.closePopup(); routeTo(v); }; el.appendChild(b); return el; }); }
+}
+function renderPlaceSet() {
+  $("placeSet").innerHTML = PLACES.map(p => `<div class="it pl" data-k="${p.k}">${plIc(p)}<div><b>${esc(p.ad)}</b><small>${places[p.k] ? "Kayıtlı" : "Eklenmedi"}</small></div><button type="button" class="btn" data-a="set">${places[p.k] ? "Değiştir" : esc(p.ad) + " ekle"}</button>${places[p.k] ? '<button type="button" data-a="del" aria-label="Sil"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>' : "<span></span>"}</div>`).join("");
+}
+$("placeSet").onclick = e => {
+  const b = e.target.closest("button"), r = e.target.closest(".it"); if (!b || !r) return;
+  const p = PLACES.find(x => x.k === r.dataset.k);
+  if (b.dataset.a === "del") { const old = places[p.k]; delete places[p.k]; savePlaces(); toast(`${p.ad} silindi.`, "Geri al", () => { places[p.k] = old; savePlaces(); }); return; }
+  $("sMenu").hidden = true;
+  if (places[p.k]) map.setView(places[p.k], Math.max(map.getZoom(), 16));
+  else if (pos) map.setView([pos.lat, pos.lon], Math.max(map.getZoom(), 16));
+  startPick(`Artı işaretini “${p.ad}” yerine getir, sonra Burası'na bas. (Haritada uzun basmak da olur.)`, c => { places[p.k] = [+c.lat.toFixed(6), +c.lng.toFixed(6)]; savePlaces(); toast(`${p.ad} kaydedildi. Yıldıza basıp tek dokunuşla gidebilirsin.`); });
+};
+function setFavPop(open) {
+  if (open) setAddPop(false);
+  $("favPop").hidden = !open; $("bFav").setAttribute("aria-expanded", open);
+  document.querySelector(".dock-in").classList.toggle("popopen", open || !$("addPop").hidden);
+  if (!open) return;
+  const have = PLACES.filter(p => places[p.k]);
+  $("favGrid").innerHTML = have.length ? have.map(p => `<button type="button" data-k="${p.k}">${plIc(p)}<span>${esc(p.ad)}</span>${pos ? `<small>${fmtD(dist(pos.lat, pos.lon, places[p.k][0], places[p.k][1]))}</small>` : ""}</button>`).join("")
+    : '<div class="empty">Henüz kayıtlı yer yok. Ayarlar → Kayıtlı yerler’den Ev, İş yeri, Yüzme havuzu ya da Veteriner kliniği ekle.</div>';
+}
+$("favGrid").onclick = e => { const b = e.target.closest("button"); if (!b) return; setFavPop(false); routeTo(places[b.dataset.k]); };
+$("bFav").onclick = () => setFavPop($("favPop").hidden);
+renderPlaceSet(); drawPlaces();
+
 /* ---------- alt çubuk ---------- */
 // "Uyarı ekle" açılır paneli: türe dokun → bulunduğun yere eklenir (konum yoksa haritadan yer seçilir)
 function renderQuick() { $("addGrid").innerHTML = userTypes().map(t => `<button type="button" data-t="${t}">${icOf({ t })}<span>${esc(T[t].kisa || T[t].ad)}</span></button>`).join(""); }
 renderQuick();
 function setAddPop(open) {
+  if (open && !$("favPop").hidden) { $("favPop").hidden = true; $("bFav").setAttribute("aria-expanded", false); }
   $("addPop").hidden = !open; $("bAdd").setAttribute("aria-expanded", open); $("fabAdd").setAttribute("aria-expanded", open);
   document.querySelector(".dock-in").classList.toggle("popopen", open);
   if (open) { renderQuick(); $("addPopH").textContent = pos ? "Bulunduğun yere ekle" : "Türü seç, sonra haritada yerini göster"; }

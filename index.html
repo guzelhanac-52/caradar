@@ -37,6 +37,10 @@
     <div class="navrow" id="navRow" hidden><svg class="i" viewBox="0 0 24 24"><path d="M3 11 21 3l-8 18-2-8z"/></svg><span id="navTxt">Rota</span><button class="btn" id="navEnd">Bitir</button></div>
     <div class="road"><span id="road">Konum bekleniyor…</span><small id="roadSub"></small></div>
     <div class="status" id="status"></div>
+    <div class="addpop" id="favPop" hidden>
+      <div class="addpop-h"><b>Nereye gidelim?</b></div>
+      <div class="favgrid" id="favGrid"></div>
+    </div>
     <div class="addpop" id="addPop" hidden>
       <div class="addpop-h"><b id="addPopH">Bulunduğun yere ekle</b><button type="button" class="btn" id="addPick">Haritada yer seç</button></div>
       <div class="addgrid" id="addGrid" aria-label="Uyarı türü seç"></div>
@@ -44,6 +48,7 @@
     <div class="bar">
       <button id="bFollow" aria-pressed="true"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="8"/></svg><span>Takip</span></button>
       <button id="bAdd" class="add" aria-expanded="false" aria-controls="addPop"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Uyarı ekle</span></button>
+      <button id="bFav" aria-expanded="false" aria-controls="favPop"><svg class="i" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg><span>Yerler</span></button>
       <button id="bList"><svg class="i" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Uyarılarım</span></button>
       <button id="bSound" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg><span>Ses</span></button>
       <button id="bMenu"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Ayarlar</span></button>
@@ -129,6 +134,9 @@
 <div class="sheet" id="sMenu" hidden>
   <div class="sheet-in" role="dialog" aria-labelledby="hMenu">
     <h2 id="hMenu">Ayarlar</h2>
+    <h3 class="sub">Kayıtlı yerler</h3>
+    <div class="list" id="placeSet"></div>
+    <hr>
     <div class="row"><label>Harita</label><div class="seg" id="segTheme"><button data-v="auto">Otomatik</button><button data-v="day">Gündüz</button><button data-v="night">Gece</button></div></div>
     <div class="row"><label>Harita yönü</label><div class="seg" id="segUp"><button data-v="hdg">Gidiş yönü yukarı</button><button data-v="north">Kuzey yukarı</button></div></div>
     <div class="row"><label for="iTol">Hız aşımı payı</label><input class="in num" id="iTol" type="number" inputmode="numeric" min="0" max="20"><span class="status">km/s üstünde bip</span></div>
