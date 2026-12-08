@@ -22,13 +22,15 @@ const S = 'fill="none" stroke="#111" stroke-linecap="round" stroke-linejoin="rou
 const blueSq = inner => `<svg viewBox="0 0 40 40"><rect x="1.5" y="1.5" width="37" height="37" rx="5" fill="#1d5bb8" stroke="#fff" stroke-width="2"/>${inner}</svg>`;
 const TX = (y, t, sz, fill) => `<text x="20" y="${y}" font-size="${sz}" font-weight="700" font-family="Arial,Helvetica,sans-serif" text-anchor="middle" fill="${fill || "#fff"}">${t}</text>`;
 const CAM = (x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})"><rect x="0" y="0" width="16" height="11" rx="2" fill="#fff"/><path d="M16 3.5l6-3v10l-6-3z" fill="#fff"/><circle cx="7" cy="5.5" r="3" fill="#1d5bb8"/></g>`;
+// 🚦 gibi trafik ışığı (sarı gövde, siyah ön yüz, kırmızı-sarı-yeşil lambalar); 21x38 birimlik
+const LIGHT = (x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})"><rect x="0" y="0" width="21" height="38" rx="5" fill="#f5b800" stroke="#7a5a00" stroke-width="1"/><rect x="3" y="2.5" width="15" height="33" rx="3.5" fill="#1b1b1b"/><circle cx="10.5" cy="9" r="4.3" fill="#ff3b30"/><circle cx="10.5" cy="19" r="4.3" fill="#ffcc00"/><circle cx="10.5" cy="29" r="4.3" fill="#34c759"/></g>`;
 const IC = {
   radar: blueSq(CAM(8, 7, 1) + TX(33, "EDS", 9)),
   seyyar: blueSq(CAM(8, 5, 1) + '<path d="M15 16.5 10 33M15 16.5l5 16.5M15 16.5V33" stroke="#fff" stroke-width="2" stroke-linecap="round"/>' + TX(31, "", 8)),
-  edsRed: blueSq('<rect x="6" y="5" width="10" height="23" rx="3" fill="#222" stroke="#fff" stroke-width="1.2"/><circle cx="11" cy="10.5" r="2.7" fill="#ef4d4f"/><circle cx="11" cy="16.5" r="2.7" fill="#666"/><circle cx="11" cy="22.5" r="2.7" fill="#666"/>' + CAM(19, 10, 0.72) + TX(36, "EDS", 7.5)),
+  edsRed: blueSq(LIGHT(4, 4, 0.62) + CAM(19.5, 9, 0.78) + TX(34, "EDS", 8.5)),
   avgA: "", avgB: "",
   polis: '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="#1d5bb8"/><path d="M20 7.5l10 4v7.5c0 6.5-4.4 11-10 13-5.6-2-10-6.5-10-13v-7.5z" fill="#fff"/><path d="M20 13.2l1.8 3.6 4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6z" fill="#1d5bb8"/></svg>',
-  isikU: tri('<rect x="16" y="12.5" width="8" height="19" rx="2.5" fill="#111"/><circle cx="20" cy="16.6" r="2.3" fill="#ef4d4f"/><circle cx="20" cy="22" r="2.3" fill="#f3b13a"/><circle cx="20" cy="27.4" r="2.3" fill="#3fbf7f"/>'),
+  isikU: `<svg viewBox="0 0 40 40">${LIGHT(9.5, 1, 1)}</svg>`,
   yaya: blueSq('<path d="M20 5.5 35 33H5z" fill="#fff"/><circle cx="21.5" cy="14" r="2.3" fill="#111"/><path d="M21 17.2l-2.2 6 3 2.2-.9 4.6M21 17.2l3 3.8 3.2 1M18.8 23.2l-3.3 5" stroke="#111" stroke-width="2.1" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 31.5h22" stroke="#111" stroke-width="2" stroke-dasharray="3 2"/>'),
   kasis: tri(`<path d="M9 29h6.5q4.5-9 9 0H31" ${S} stroke-width="2.8"/>`),
   cukur: tri(`<path d="M9 25h22" ${S} stroke-width="2.4"/><path d="M14.5 25q5.5 7 11 0" fill="#111"/>`),
@@ -36,7 +38,7 @@ const IC = {
   okul: tri(`<circle cx="16" cy="16.5" r="2.2" fill="#111"/><path d="M16 19.5v5.5l-2.6 5M16 25l2.6 5M12.8 21.8H19" ${S} stroke-width="2.2"/><circle cx="24.6" cy="19" r="1.9" fill="#111"/><path d="M24.6 21.5v4.5l-2.1 4M24.6 26l2.1 4M22 23.3h5.2" ${S} stroke-width="2"/>`),
   kaza: tri('<path d="M20 14v9.5" stroke="#111" stroke-width="3.4" stroke-linecap="round"/><circle cx="20" cy="28.8" r="2.1" fill="#111"/>'),
   osmRadar: '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="#ef4d4f"/><rect x="7.5" y="14" width="17.5" height="12" rx="2.5" fill="#fff"/><path d="M25 18l7.5-3.6v11.2L25 22z" fill="#fff"/><circle cx="16.2" cy="20" r="3.6" fill="#ef4d4f"/></svg>',
-  isik: '<svg viewBox="0 0 40 40"><rect x="12" y="2" width="16" height="36" rx="5" fill="#2b2f33" stroke="#666"/><circle cx="20" cy="10" r="4.2" fill="#ef4d4f"/><circle cx="20" cy="20" r="4.2" fill="#f3b13a"/><circle cx="20" cy="30" r="4.2" fill="#3fbf7f"/></svg>'
+  isik: `<svg viewBox="0 0 40 40">${LIGHT(9.5, 1, 1)}</svg>`
 };
 // Kendi türlerin için hazır tabela şekilleri (içine en çok 4 harf)
 // Ortalama hız tespiti levhası: iki kamera ve ortada senin aracının sınırı. Sonu: kırmızı çizik.
@@ -116,7 +118,7 @@ function limOf(c) {
 function icOf(c) {
   const ty = T[c.t]; if (!ty) return IC.kaza;
   if ((c.t === "avgA" || c.t === "avgB") && !ty.custom) return avgIcon(limOf(c), c.t === "avgB");
-  if (c.t === "radar" && !ty.custom) return radarIcon(c.lim);
+  if ((c.t === "radar" || c.t === "seyyar") && !ty.custom && c.lim) return radarIcon(c.lim);
   return ty.ic;
 }
 const userTypes = () => Object.keys(BT).concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
@@ -618,7 +620,7 @@ function renderHud(f, R, items) {
   const bg = top[0] && top[0].ty.hot && top[0].d < top[0].ty.hot ? top[0] : null;
   if (bg) {
     const sub = [bg.c.note || "", bg.c.t === "osmcam" ? "OpenStreetMap" : "", bg.c.t === "avgA" && bg.c.lim ? "Sınır " + bg.c.lim : ""].filter(Boolean).join(" · ");
-    html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${icOf(bg.c)}</div>${bg.c.lim && !/^(avg|radar$)/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtD(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
+    html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${icOf(bg.c)}</div>${bg.c.lim && !/^(avg|radar$|seyyar$)/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtD(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
     top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
   } else top = top.slice(0, nav ? 2 : 3);
   html += top.map((it, i) => { if (it.small) i = 1;
