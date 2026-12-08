@@ -131,13 +131,7 @@ textarea.in{min-height:90px;font-family:ui-monospace,Menlo,monospace;font-size:1
 hr{border:0;border-top:1px solid var(--line);margin:2px 0}
 
 /* Açılış */
-#start{position:fixed;inset:0;z-index:900;background:radial-gradient(120% 80% at 50% 0%,#17303f 0%,#0b1216 60%);display:grid;place-items:center;padding:24px}
-.start-in{max-width:380px;width:100%;display:grid;gap:14px;text-align:center}
-.start-in svg.logo{width:96px;height:96px;margin:0 auto}
-.start-in h1{margin:0;font:700 44px/1 var(--f-num);letter-spacing:.01em}
-.start-in p{margin:0;color:var(--muted);font-size:15px}
-.start-in .btn{font-size:17px;min-height:54px}
-.start-in small{color:var(--dim);font-size:12px}
+#ver{position:fixed;top:calc(var(--st) + 1px);left:max(4px,var(--sl));z-index:860;font:600 10px/1 system-ui,sans-serif;color:#fff;opacity:.75;background:rgba(0,0,0,.45);padding:2px 5px;border-radius:6px;pointer-events:none}
 
 /* Haritadaki işaretler */
 .me{width:44px;height:44px}

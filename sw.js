@@ -1,5 +1,5 @@
 // Caradar service worker: uygulama kabuğu önbellekte, harita karoları gezdikçe önbelleğe alınır (çevrimdışı yardım).
-const APP = "cr-app-v14", TILES = "cr-tiles-v1", MAX_TILES = 4000;
+const APP = "cr-app-v15", TILES = "cr-tiles-v1", MAX_TILES = 4000;
 const SHELL = ["./", "index.html", "style.css", "app.js", "vendor/leaflet.js", "vendor/leaflet-rotate.js", "vendor/leaflet.css", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/signs/yaya.png", "icons/signs/kasis.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== APP && k !== TILES).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -22,7 +22,8 @@ self.addEventListener("fetch", e => {
   }
   if (u.origin === location.origin) {
     // önce ağ (güncelleme gelsin), ağ yoksa önbellek
-    e.respondWith(fetch(e.request).then(r => { if (r.ok) caches.open(APP).then(c => c.put(e.request, r.clone())); return r; }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+    const net = e.request.mode === "navigate" ? fetch(u.href, { cache: "no-cache" }) : fetch(e.request, { cache: "no-cache" });
+    e.respondWith(net.then(r => { if (r.ok) caches.open(APP).then(c => c.put(e.request, r.clone())); return r; }).catch(() => caches.match(e.request, { ignoreSearch: true })));
     return;
   }
   if (u.hostname === "fonts.googleapis.com" || u.hostname === "fonts.gstatic.com") {

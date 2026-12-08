@@ -1126,8 +1126,17 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
-$("goGps").onclick = () => { unlockAudio(); $("start").hidden = true; startGps(); keepAwake(); renderStatus(); };
-$("goSim").onclick = () => { unlockAudio(); $("start").hidden = true; setFollow(false); renderStatus(); };
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => { });
+// Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
+const VERSION = "v0.15"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+$("ver").textContent = VERSION;
+if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
+renderStatus();
+addEventListener("pointerdown", () => { unlockAudio(); keepAwake(); }, { once: true, capture: true });
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  navigator.serviceWorker.register("sw.js").then(r => r.update()).catch(() => { });
+  // yeni sürüm devreye girince sayfayı bir kez yenile (eski sürüm takılı kalmasın)
+  let reloaded = false, hadCtl = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadCtl && !reloaded) { reloaded = true; location.reload(); } });
+}
 window.YR = { map, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
 }
