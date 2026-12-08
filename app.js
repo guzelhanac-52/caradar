@@ -47,6 +47,10 @@ const SHAPES = {
   yellow: { ad: "Sarı kare", mk: t => `<svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="5" fill="#f3b13a" stroke="#111" stroke-width="2"/>${TX(t.length > 2 ? 24 : 26, t, t.length > 2 ? 11 : 16, "#111")}</svg>` },
   green: { ad: "Yeşil levha", mk: t => `<svg viewBox="0 0 40 40"><rect x="1.5" y="6" width="37" height="28" rx="4" fill="#0f7a46" stroke="#fff" stroke-width="2"/>${TX(t.length > 2 ? 24 : 26, t, t.length > 2 ? 11 : 15)}</svg>` }
 };
+// Gerçek tabela resimleri (icons/signs/*.png). Listeye eklenen tür bu resmi kullanır.
+const SIGN_FILES = ["yaya"];
+const fileIcon = n => `<svg viewBox="0 0 40 40"><image href="icons/signs/${n}.png" x="0" y="0" width="40" height="40" preserveAspectRatio="xMidYMid meet"/></svg>`;
+for (const n of SIGN_FILES) IC[n] = fileIcon(n);
 const IMG_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 const imgIcon = u => IMG_RE.test(u || "") ? `<svg viewBox="0 0 40 40"><image href="${u}" x="0" y="0" width="40" height="40" preserveAspectRatio="xMidYMid meet"/></svg>` : IC.kaza;
 // Yerleşik türler. say: sesli uyarı mesafeleri (range'den türetilir), hot: tabelanın büyüdüğü mesafe
