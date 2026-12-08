@@ -406,14 +406,15 @@ async function provCheck(f) {
         if (!r.ok) throw new Error("HTTP " + r.status);
         const a = ((await r.json()).elements || [])[0]; if (!a || !a.tags) return;
         const name = (a.tags["name:tr"] || a.tags.name || "").replace(/\s+(İli|ili)$/, "").trim(); if (!name) return;
-        if (prov && prov !== name) { provShow = { name, until: Date.now() + 15000 }; say(`${name} il sınırı.`); }
+        if (prov && prov !== name) { provShow = { name, o: odo }; say(`${name} il sınırı.`); }
         prov = name; store.set("prov", prov); return;
       } catch (e) { console.warn("il", e); }
     }
   } finally { provBusy = false; }
 }
 function provCard() {
-  if (!provShow || Date.now() > provShow.until) return "";
+  if (!provShow) return "";
+  if (odo - provShow.o > 500) { provShow = null; return ""; }
   return `<div class="card prov">${provSign(provShow.name)}</div>`;
 }
 
