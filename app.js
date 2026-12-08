@@ -822,7 +822,7 @@ const silentStep = st => st.type === "depart" || ((st.type === "new name" || st.
 
 async function routeTo(dest, opt = {}) {
   const f = posView || pos;
-  if (!f) { toast("Rota için konum gerekli. Uygulamayı “Sürüşe başla” ile açıp konuma izin ver."); return; }
+  if (!f) { toast("Rota için konum gerekli. Telefonun ayarlarından bu siteye konum izni ver."); return; }
   if (navBusy) return; navBusy = true; if (!opt.quiet) toast("Rota hesaplanıyor…");
   let url = `${OSRM}${f.lon.toFixed(6)},${f.lat.toFixed(6)};${dest[1].toFixed(6)},${dest[0].toFixed(6)}?overview=full&geometries=geojson&steps=true`;
   if (f.hdg != null && f.spd > 2) url += `&bearings=${Math.round(f.hdg)},60;`;
@@ -865,6 +865,7 @@ function buildNav(rt, dest) {
 const navKm = m => m < 1000 ? `${Math.round(m / 10) * 10} metre` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0).replace(".", ",")} kilometre`;
 const navMin = s => s < 3600 ? `${Math.max(1, Math.round(s / 60))} dakika` : `${Math.floor(s / 3600)} saat ${Math.round(s % 3600 / 60)} dakika`;
 function endNav(silent) {
+  if (simRun) stopSim(true);
   nav = null; lyRoute.clearLayers(); store.set("dest", null); drawUser(); drawOsm(true);
   $("navRow").hidden = true; $("simRoute").hidden = true; setNavMode(false);
   for (const k of [...spoken.keys()]) if (k.startsWith("nav:")) spoken.delete(k);
@@ -977,6 +978,14 @@ function openAct(ll) {
 }
 let actLL = null;
 $("actGo").onclick = () => { $("sAct").hidden = true; routeTo([actLL.lat, actLL.lng]); };
+// Evden deneme: buraya rota al ve sanal araç rotayı baştan sona sürsün (uyarılar, sesler, dönüşler gerçek gibi)
+$("actSim").onclick = async () => {
+  $("sAct").hidden = true; const dest = [actLL.lat, actLL.lng];
+  if (simRun) stopSim(true);
+  if (!(posView || pos)) { const c = map.getCenter(); onFix({ lat: c.lat, lon: c.lng, acc: 5, spd: 0, ts: Date.now() }); }
+  await routeTo(dest);
+  if (nav) { startSim(nav.coords.slice(0)); toast(`Test sürüşü başladı (${set.simV} km/s). Bitirmek için “Rotayı bitir”.`); }
+};
 $("actAdd").onclick = () => { $("sAct").hidden = true; openAdd({ lat: actLL.lat, lon: actLL.lng }); };
 $("actClose").onclick = () => { $("sAct").hidden = true; };
 $("navEnd").onclick = () => endNav();
@@ -1049,7 +1058,7 @@ function startSim(path) {
 function stopSim(silent) {
   if (simRun) { clearInterval(simRun.timer); simRun = null; }
   lySim.clearLayers(); $("simStop").hidden = true; prevFix = null; renderStatus();
-  if (!silent && watchId == null) toast("GPS kapalı. Sürüş için uygulamayı yeniden aç ve “Sürüşe başla”ya bas.");
+  if (!silent && watchId == null) toast("Konum izni yok; gerçek sürüş için telefonun ayarlarından konum iznini aç.");
 }
 
 /* ---------- liste, yedek ---------- */
@@ -1260,7 +1269,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.18"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.19"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 $("ver").textContent = VERSION;
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
 renderStatus();
