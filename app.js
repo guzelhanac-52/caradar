@@ -49,7 +49,7 @@ const USER_TYPES = ["radar", "polis", "kasis", "cukur", "viraj", "okul", "kaza",
 const QUICK = ["radar", "polis", "kasis", "cukur", "kaza"];
 
 /* ---------- durum ---------- */
-const DEF_SET = { theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, sound: false, simV: 50, up: "hdg" };
+const DEF_SET = { theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, sound: false, simV: 50, up: "hdg", tilt: true };
 let set = Object.assign({}, DEF_SET, store.get("set", {}));
 let points = store.get("points", []);
 if (!Array.isArray(points)) points = [];
@@ -62,7 +62,7 @@ let lastBeep = 0, wakeLock = null, audio = null;
 
 /* ---------- harita ---------- */
 const last = store.get("last", [39.92, 32.85, 13]);
-const map = L.map("map", { rotate: true, bearing: 0, rotateControl: false, touchRotate: false, shiftKeyRotate: false, pitchDrag: false, zoomControl: false, attributionControl: true, zoomSnap: 0.5, tap: true }).setView([last[0], last[1]], last[2] || 13);
+const map = L.map("map", { rotate: true, bearing: 0, rotateControl: false, touchRotate: false, shiftKeyRotate: false, pitchDrag: false, zoomControl: false, attributionControl: true, zoomSnap: 0.25, tap: true }).setView([last[0], last[1]], last[2] || 13);
 map.attributionControl.setPrefix(false);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
 const lyUser = L.layerGroup().addTo(map), lyOsm = L.layerGroup().addTo(map), lySim = L.layerGroup().addTo(map);
@@ -162,7 +162,7 @@ $("aDel").onclick = () => { $("sAdd").hidden = true; if (addCtx && addCtx.edit) 
 /* ---------- haritada yer seçme ---------- */
 let pickCb = null;
 function startPick(txt, cb) {
-  setFollow(false); pickCb = cb; $("pickTxt").textContent = txt;
+  setFollow(false); applyTilt(false); pickCb = cb; $("pickTxt").textContent = txt;
   $("cross").hidden = false; $("pickbar").hidden = false; $("hud").hidden = true; $("dock").hidden = true;
 }
 function endPick() { pickCb = null; $("cross").hidden = true; $("pickbar").hidden = true; $("hud").hidden = false; $("dock").hidden = false; }
@@ -424,11 +424,11 @@ function onFix(f) {
   if (!meMk) { meMk = L.marker(ll, { icon: meIcon, interactive: false, zIndexOffset: 1000 }).addTo(map); accC = L.circle(ll, { radius: f.acc || 10, stroke: false, fillColor: "#1d5bb8", fillOpacity: .12, interactive: false }).addTo(map); }
   meMk.setLatLng(ll); accC.setLatLng([f.lat, f.lon]).setRadius(Math.min(f.acc || 10, 200));
   if (v.hdg != null) meHdg = v.hdg;
+  navUpdate(v);
   if (follow) followTo(v);
   turnMe();
 
   corridor(v);
-  navUpdate(v);
   const items = aheadList(v);
   renderHud(v, R, items);
   speakFor(items, v, R && !R.est ? R.lim : null);
@@ -440,9 +440,24 @@ let meHdg = null;
 function turnMe() { const svg = meMk && meMk.getElement() && meMk.getElement().querySelector("svg"); if (svg && meHdg != null) svg.style.transform = `rotate(${meHdg + (map.getBearing ? map.getBearing() : 0)}deg)`; }
 map.on("rotate", turnMe);
 function applyUp() { if (set.up === "north" && map.getBearing() !== 0) map.setBearing(0); }
+// Yakınlık: hızlıyken uzak, yavaşken yakın; rotada dönüşe yaklaşınca yakınlaş, dönüşten çıkınca geri uzaklaş
+function autoZoom(f) {
+  const k = f.spd * 3.6;
+  let z = k > 90 ? 15.5 : k > 60 ? 16 : k > 30 ? 16.5 : 17;
+  if (nav && nav.offN === 0) {
+    const nx = nav.next, near = nx && nx.type !== "arrive" && nx.s - nav.s < Math.max(220, f.spd * 13);
+    const prev = nav.steps.filter(st => st.s <= nav.s && !silentStep(st)).pop();
+    const just = prev && prev.type !== "depart" && nav.s - prev.s < 60;
+    if (near || just) z = Math.max(z, 17.5);
+  }
+  return z;
+}
+const TILT = 50;
+function applyTilt(on) { if (!map.setPitch) return; const want = on && set.tilt ? TILT : 0; if (Math.abs(map.getPitch() - want) > 1) map.setPitch(want, { animate: true, duration: 0.6 }); }
 function followTo(f) {
-  const z = manualZoom ?? (f.spd > 22 ? 15.5 : f.spd > 12 ? 16 : 17);
+  const z = manualZoom ?? autoZoom(f);
   const moving = f.hdg != null && f.spd > 2;
+  applyTilt(true);
   // gidiş yönü yukarı: harita, gidiş yönünün tersi kadar döner (küçük titremeler yumuşatılır)
   if (set.up === "hdg" && moving) {
     const cur = map.getBearing(), want = -f.hdg, dd = adiff(cur, want);
@@ -451,14 +466,17 @@ function followTo(f) {
   let c = L.latLng(f.lat, f.lon);
   if (moving) {
     // aracın önünü daha çok göster: merkez, gidiş yönünde ekranın ~%22'si kadar ileride
-    const sz = map.getSize(), mpp = 156543.03 * Math.cos(f.lat * D2R) / Math.pow(2, z), off = Math.min(sz.x, sz.y) * 0.22 * mpp;
+    const sz = map.getSize(), mpp = 156543.03 * Math.cos(f.lat * D2R) / Math.pow(2, z), off = Math.min(sz.x, sz.y) * (map.getPitch && map.getPitch() > 5 ? 0.26 : 0.22) * mpp;
     c = L.latLng(f.lat + Math.cos(f.hdg * D2R) * off / 110540, f.lon + Math.sin(f.hdg * D2R) * off / (111320 * Math.cos(f.lat * D2R)));
   }
   progMove = true; map.setView(c, z, { animate: true, duration: 0.6 });
 }
 map.on("moveend", () => { progMove = false; drawOsm(); });
 map.on("dragstart", () => { if (!pickCb && !simDraw) setFollow(false); });
-map.on("zoomend", () => { if (!progMove && !follow) return; if (!progMove) manualZoom = map.getZoom(); });
+// Elle yakınlaştırma yalnız gerçek dokunuş/tekerlek/çift tıklamadan anlaşılır (programın dönüş ve eğme hareketleri sayılmaz)
+let userZoomAt = 0;
+{ const el = map.getContainer(); el.addEventListener("wheel", () => userZoomAt = Date.now(), { passive: true }); el.addEventListener("dblclick", () => userZoomAt = Date.now()); el.addEventListener("touchstart", e => { if (e.touches.length > 1) userZoomAt = Date.now(); }, { passive: true }); }
+map.on("zoomend", () => { if (follow && Date.now() - userZoomAt < 2000) manualZoom = map.getZoom(); });
 function setFollow(v) { follow = v; $("bFollow").setAttribute("aria-pressed", v); if (v) { manualZoom = null; if (pos) followTo(pos); } }
 
 /* ---------- HUD ---------- */
@@ -715,7 +733,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && wa
 /* ---------- test sürüşü ---------- */
 let simDraw = null;
 function beginSimDraw() {
-  simDraw = []; lySim.clearLayers(); setFollow(false);
+  simDraw = []; lySim.clearLayers(); setFollow(false); applyTilt(false);
   $("pickTxt").textContent = "Haritaya dokunarak test yolunu çiz (en az 2 nokta), sonra Başlat.";
   $("pickOk").textContent = "Başlat"; $("pickbar").hidden = false; $("hud").hidden = true; $("dock").hidden = true;
 }
@@ -792,7 +810,7 @@ function openMenu() {
   for (const b of $("segTheme").children) b.setAttribute("aria-pressed", b.dataset.v === set.theme);
   for (const b of $("segSim").children) b.setAttribute("aria-pressed", +b.dataset.v === set.simV);
   for (const b of $("segUp").children) b.setAttribute("aria-pressed", b.dataset.v === set.up);
-  $("iTol").value = set.tol; $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oBump").checked = set.bump; $("oLanes").checked = set.lanes;
+  $("iTol").value = set.tol; $("oTilt").checked = set.tilt; $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oBump").checked = set.bump; $("oLanes").checked = set.lanes;
   if (!$("osmInfo").textContent) $("osmInfo").textContent = osmNodes.length ? `Kayıtlı OSM noktası: ${osmNodes.length}. Yol verisi konum gelince indirilir.` : "OSM verisi konum gelince indirilir.";
   $("sMenu").hidden = false;
 }
@@ -800,6 +818,7 @@ $("segTheme").onclick = e => { const b = e.target.closest("button"); if (!b) ret
 $("segSim").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.simV = +b.dataset.v; saveSet(); if (simRun) { simRun.v = set.simV; renderStatus(); } openMenu(); };
 $("segUp").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.up = b.dataset.v; saveSet(); applyUp(); if (follow && posView) followTo(posView); openMenu(); };
 $("iTol").onchange = e => { set.tol = Math.max(0, Math.min(30, +e.target.value || 0)); saveSet(); };
+$("oTilt").onchange = e => { set.tilt = e.target.checked; saveSet(); applyTilt(follow); };
 for (const [id, k] of [["oOsm", "osm"], ["oSig", "sig"], ["oBump", "bump"], ["oLanes", "lanes"]]) $(id).onchange = e => { set[k] = e.target.checked; saveSet(); drawOsm(true); };
 $("simGo").onclick = () => { $("sMenu").hidden = true; beginSimDraw(); };
 $("simStop").onclick = () => { $("sMenu").hidden = true; stopSim(); };
@@ -833,5 +852,5 @@ drawUser(); drawOsm(true);
 $("goGps").onclick = () => { unlockAudio(); $("start").hidden = true; startGps(); keepAwake(); renderStatus(); };
 $("goSim").onclick = () => { unlockAudio(); $("start").hidden = true; setFollow(false); renderStatus(); };
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => { });
-window.YR = { onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
+window.YR = { get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
 }
