@@ -26,8 +26,7 @@ const IC = {
   radar: blueSq(CAM(8, 7, 1) + TX(33, "EDS", 9)),
   seyyar: blueSq(CAM(8, 5, 1) + '<path d="M15 16.5 10 33M15 16.5l5 16.5M15 16.5V33" stroke="#fff" stroke-width="2" stroke-linecap="round"/>' + TX(31, "", 8)),
   edsRed: blueSq('<rect x="6" y="5" width="10" height="23" rx="3" fill="#222" stroke="#fff" stroke-width="1.2"/><circle cx="11" cy="10.5" r="2.7" fill="#ef4d4f"/><circle cx="11" cy="16.5" r="2.7" fill="#666"/><circle cx="11" cy="22.5" r="2.7" fill="#666"/>' + CAM(19, 10, 0.72) + TX(36, "EDS", 7.5)),
-  avgA: blueSq(TX(13, "ORT.", 9) + TX(23, "HIZ", 9) + '<path d="M6 33.5h10.5l-1.8-3.4H8.2zM23.5 33.5H34l-1.8-3.4h-6.5z" fill="#fff"/>'),
-  avgB: blueSq(TX(13, "ORT.", 9) + TX(23, "HIZ", 9) + '<path d="M6 33.5h10.5l-1.8-3.4H8.2zM23.5 33.5H34l-1.8-3.4h-6.5z" fill="#fff"/><path d="M5 35 35 5" stroke="#d92d2f" stroke-width="4" stroke-linecap="round"/>'),
+  avgA: "", avgB: "",
   polis: '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="#1d5bb8"/><path d="M20 7.5l10 4v7.5c0 6.5-4.4 11-10 13-5.6-2-10-6.5-10-13v-7.5z" fill="#fff"/><path d="M20 13.2l1.8 3.6 4 .6-2.9 2.8.7 4-3.6-1.9-3.6 1.9.7-4-2.9-2.8 4-.6z" fill="#1d5bb8"/></svg>',
   isikU: tri('<rect x="16" y="12.5" width="8" height="19" rx="2.5" fill="#111"/><circle cx="20" cy="16.6" r="2.3" fill="#ef4d4f"/><circle cx="20" cy="22" r="2.3" fill="#f3b13a"/><circle cx="20" cy="27.4" r="2.3" fill="#3fbf7f"/>'),
   yaya: blueSq('<path d="M20 5.5 35 33H5z" fill="#fff"/><circle cx="21.5" cy="14" r="2.3" fill="#111"/><path d="M21 17.2l-2.2 6 3 2.2-.9 4.6M21 17.2l3 3.8 3.2 1M18.8 23.2l-3.3 5" stroke="#111" stroke-width="2.1" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 31.5h22" stroke="#111" stroke-width="2" stroke-dasharray="3 2"/>'),
@@ -40,6 +39,16 @@ const IC = {
   isik: '<svg viewBox="0 0 40 40"><rect x="12" y="2" width="16" height="36" rx="5" fill="#2b2f33" stroke="#666"/><circle cx="20" cy="10" r="4.2" fill="#ef4d4f"/><circle cx="20" cy="20" r="4.2" fill="#f3b13a"/><circle cx="20" cy="30" r="4.2" fill="#3fbf7f"/></svg>'
 };
 // Kendi türlerin için hazır tabela şekilleri (içine en çok 4 harf)
+// Ortalama hız tespiti levhası: iki kamera ve ortada senin aracının sınırı. Sonu: kırmızı çizik.
+function avgIcon(lim, end) {
+  const cam = x => `<g transform="translate(${x} 16)"><rect width="9" height="9" rx="1.5" fill="#fff"/><rect x="1.6" y="2.6" width="4.6" height="3.6" rx=".8" fill="#111"/><path d="M6.2 3.6l2-1v3.8l-2-1z" fill="#111"/></g>`;
+  const n = lim ? String(lim) : "";
+  const mid = n ? `<text x="20" y="${n.length > 2 ? 28.6 : 29.2}" font-size="${n.length > 2 ? 8.6 : 10.5}" font-weight="700" font-family="Arial,Helvetica,sans-serif" text-anchor="middle" fill="#111">${n}</text>`
+    : '<path d="M14.5 28.5h11l-1.6-3.2h-7.8z" fill="#111"/>';
+  return blueSq(TX(11, "ORT. HIZ", 7.6) + cam(2.5) + cam(28.5) + `<circle cx="20" cy="25.5" r="9.6" fill="#fff" stroke="#d92d2f" stroke-width="2.6"/>` + mid
+    + (end ? '<path d="M5 35 35 5" stroke="#d92d2f" stroke-width="4" stroke-linecap="round"/>' : ""));
+}
+IC.avgA = avgIcon(null); IC.avgB = avgIcon(null, true);
 const SHAPES = {
   tri: { ad: "Uyarı üçgeni", mk: t => tri(TX(30, t, t.length > 2 ? 8 : 11, "#111")) },
   blue: { ad: "Mavi kare", mk: t => blueSq(TX(t.length > 2 ? 24 : 26, t, t.length > 2 ? 11 : 16)) },
@@ -92,6 +101,19 @@ function buildTypes() {
   Object.assign(T, OSMT);
 }
 buildTypes();
+// Noktaya özel simge: ortalama hız levhaları kendi sınırını gösterir
+function limOf(c) {
+  if (c.lim) return c.lim;
+  if (c.t !== "avgB") return null;
+  let best = null, bd = 60000;
+  for (const p of points) if (p.t === "avgA" && p.lim) { const d = dist(c.lat, c.lon, p.lat, p.lon); if (d < bd) { bd = d; best = p.lim; } }
+  return best;
+}
+function icOf(c) {
+  const ty = T[c.t]; if (!ty) return IC.kaza;
+  if ((c.t === "avgA" || c.t === "avgB") && !ty.custom) return avgIcon(limOf(c), c.t === "avgB");
+  return ty.ic;
+}
 const userTypes = () => Object.keys(BT).concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
 const QUICK = ["radar", "seyyar", "polis", "kasis", "kaza"];
 
@@ -143,7 +165,7 @@ function drawUser() {
   for (const p of points) {
     if (!T[p.t]) continue;
     if (nav && !fresh.has(p.id) && !onRoute(p.lat, p.lon)) continue;
-    const mk = L.marker([p.lat, p.lon], { icon: pinIcon(T[p.t].ic), keyboard: false }).addTo(lyUser);
+    const mk = L.marker([p.lat, p.lon], { icon: pinIcon(icOf(p)), keyboard: false }).addTo(lyUser);
     mk.bindPopup(() => popupFor(p));
   }
 }
@@ -591,13 +613,13 @@ function renderHud(f, R, items) {
   const bg = top[0] && top[0].ty.hot && top[0].d < top[0].ty.hot ? top[0] : null;
   if (bg) {
     const sub = [bg.c.note || "", bg.c.t === "osmcam" ? "OpenStreetMap" : "", bg.c.t === "avgA" && bg.c.lim ? "Sınır " + bg.c.lim : ""].filter(Boolean).join(" · ");
-    html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${bg.ty.ic}</div>${bg.c.lim ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtD(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
+    html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${icOf(bg.c)}</div>${bg.c.lim && !/^avg/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtD(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
     top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
   } else top = top.slice(0, nav ? 2 : 3);
   html += top.map((it, i) => { if (it.small) i = 1;
     const hot = it.ty.hot && it.d < it.ty.hot;
     const sub = [it.c.lim ? `Sınır ${it.c.lim}` : "", it.c.note || "", it.c.t === "osmcam" ? "OpenStreetMap" : "", ""].filter(Boolean).join(" · ");
-    return `<div class="card nx${i ? " sm" : ""}${hot ? " hot" : ""}${it.ty.cam ? " cam" : ""}"><div class="ic">${it.ty.ic}</div><div><b>${esc(it.ty.ad)}</b>${sub && !i ? `<small>${esc(sub)}</small>` : ""}</div><div class="d">${fmtD(it.d)}</div></div>`;
+    return `<div class="card nx${i ? " sm" : ""}${hot ? " hot" : ""}${it.ty.cam ? " cam" : ""}"><div class="ic">${icOf(it.c)}</div><div><b>${esc(it.ty.ad)}</b>${sub && !i ? `<small>${esc(sub)}</small>` : ""}</div><div class="d">${fmtD(it.d)}</div></div>`;
   }).join("");
   if (set.lanes && R && R.tl) html += `<div class="card lanes" aria-label="Şeritler">${R.tl.split("|").slice(0, 7).map(t => `<div class="lane">${arrow(t)}</div>`).join("")}</div>`;
   const av = $("avg"); $("next").innerHTML = html; if (av) $("next").appendChild(av);
@@ -866,7 +888,7 @@ function openList() {
   const ref = pos ? [pos.lat, pos.lon] : [map.getCenter().lat, map.getCenter().lng];
   const arr = points.filter(p => T[p.t]).map(p => ({ p, d: dist(ref[0], ref[1], p.lat, p.lon) })).sort((a, b) => a.d - b.d);
   $("listSum").textContent = arr.length ? `${arr.length} uyarı · ${pos ? "konumuna" : "harita merkezine"} yakından uzağa` : "";
-  $("list").innerHTML = arr.length ? arr.map(({ p, d }) => `<div class="it" data-id="${esc(p.id)}">${T[p.t].ic}<div><b>${esc(ptLabel(p))}</b><small>${esc([fmtD(d), p.note, p.dir != null ? "tek yön" : "", p.at].filter(Boolean).join(" · "))}</small></div><button data-a="go" aria-label="Haritada göster"><svg class="i" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></button><button data-a="del" aria-label="Sil"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button></div>`).join("")
+  $("list").innerHTML = arr.length ? arr.map(({ p, d }) => `<div class="it" data-id="${esc(p.id)}">${icOf(p)}<div><b>${esc(ptLabel(p))}</b><small>${esc([fmtD(d), p.note, p.dir != null ? "tek yön" : "", p.at].filter(Boolean).join(" · "))}</small></div><button data-a="go" aria-label="Haritada göster"><svg class="i" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></button><button data-a="del" aria-label="Sil"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button></div>`).join("")
     : '<div class="empty">Henüz uyarı eklemedin. Haritada bir yere uzun bas ya da sürerken alttaki “Radar”, “Kasis” gibi düğmelere dokun.</div>';
   $("sList").hidden = false;
 }
