@@ -206,3 +206,16 @@ hr{border:0;border-top:1px solid var(--line);margin:2px 0}
 .types .tp{font-size:12px;line-height:1.2;text-align:center}
 .prov{padding:8px;display:grid;place-items:center;background:transparent;border:0;box-shadow:none;animation:pop .25s ease-out}
 .prov-sv{width:min(320px,100%);height:auto;filter:drop-shadow(0 4px 10px rgba(0,0,0,.5))}
+
+/* Navigasyon modu: alt çubuk yok, sağ altta iki düğme */
+#navFab{position:fixed;right:max(12px,var(--sr));bottom:calc(var(--sb) + 14px);z-index:650;display:flex;gap:8px}
+#navFab[hidden]{display:none}
+.fab{display:flex;align-items:center;gap:6px;min-height:52px;padding:0 16px;border-radius:26px;border:1px solid var(--line);background:var(--panel);color:var(--fg);font-size:15px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.fab.add{background:var(--blue);border-color:#3f78d0;color:#fff}
+.fab.end{color:#ffb4b4}
+.fab .i{width:22px;height:22px}
+body.navmode .dock-in>.navrow,body.navmode .dock-in>.road,body.navmode .dock-in>.status,body.navmode .dock-in>.bar{display:none}
+body.navmode .dock-in:not(.popopen){display:none}
+body.navmode #dock{padding-bottom:calc(var(--sb) + 76px)}
+.man-eta{grid-column:1/-1;margin-top:4px;font-size:13px;color:#cfe3ff;font-variant-numeric:tabular-nums}
+.fab[hidden]{display:none}

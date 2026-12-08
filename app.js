@@ -604,7 +604,7 @@ map.on("dragstart", () => { if (!pickCb && !simDraw) setFollow(false); });
 let userZoomAt = 0;
 { const el = map.getContainer(); el.addEventListener("wheel", () => userZoomAt = Date.now(), { passive: true }); el.addEventListener("dblclick", () => userZoomAt = Date.now()); el.addEventListener("touchstart", e => { if (e.touches.length > 1) userZoomAt = Date.now(); }, { passive: true }); }
 map.on("zoomend", () => { if (follow && Date.now() - userZoomAt < 2000) manualZoom = map.getZoom(); });
-function setFollow(v) { follow = v; $("bFollow").setAttribute("aria-pressed", v); if (v) { manualZoom = null; if (pos) followTo(pos); } }
+function setFollow(v) { follow = v; $("bFollow").setAttribute("aria-pressed", v); $("fabCenter").hidden = v; if (v) { manualZoom = null; if (pos) followTo(pos); } }
 
 /* ---------- HUD ---------- */
 function renderHud(f, R, items) {
@@ -738,7 +738,7 @@ function buildNav(rt, dest) {
   const lnAhead = L.polyline(coords, { color: "#3d8bf2", weight: 6, opacity: .95, interactive: false }).addTo(lyRoute);
   L.marker(dest, { icon: pinIcon(flagIc), keyboard: false }).addTo(lyRoute).bindPopup(() => { const el = document.createElement("div"); el.innerHTML = "<b>Hedef</b>"; const b = document.createElement("button"); b.textContent = "Rotayı bitir"; b.onclick = () => { map.closePopup(); endNav(); }; el.appendChild(b); return el; });
   nav.ln = { lnPass, lnCase, lnAhead };
-  $("navRow").hidden = false; $("simRoute").hidden = false;
+  $("navRow").hidden = false; $("simRoute").hidden = false; setNavMode(true);
   drawUser(); drawOsm(true);
   if (posView) navUpdate(posView);
 }
@@ -746,7 +746,7 @@ const navKm = m => m < 1000 ? `${Math.round(m / 10) * 10} metre` : `${(m / 1000)
 const navMin = s => s < 3600 ? `${Math.max(1, Math.round(s / 60))} dakika` : `${Math.floor(s / 3600)} saat ${Math.round(s % 3600 / 60)} dakika`;
 function endNav(silent) {
   nav = null; lyRoute.clearLayers(); store.set("dest", null); drawUser(); drawOsm(true);
-  $("navRow").hidden = true; $("simRoute").hidden = true;
+  $("navRow").hidden = true; $("simRoute").hidden = true; setNavMode(false);
   for (const k of [...spoken.keys()]) if (k.startsWith("nav:")) spoken.delete(k);
   if (!silent) toast("Rota bitirildi.");
 }
@@ -804,15 +804,20 @@ function navUpdate(f) {
   }
   nav.next = st;
   const left = nav.dur * rem / nav.total, eta = new Date(Date.now() + left * 1000);
-  $("navTxt").textContent = `${fmtD(rem)} · ${navMin(left).replace(" dakika", " dk").replace(" saat ", " sa ")} · varış ${eta.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}`;
+  nav.eta = $("navTxt").textContent = `${fmtD(rem)} · ${navMin(left).replace(" dakika", " dk").replace(" saat ", " sa ")} · varış ${eta.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}`;
 }
 function navCard() {
   if (!nav) return "";
   if (nav.offN > 0 && nav.off > 45) return `<div class="card man"><div class="man-ic">${IC.kaza}</div><div><div class="man-d">Rota dışı</div><div class="man-t">${navBusy ? "Yeni rota hesaplanıyor…" : "Rotaya dönülüyor…"}</div></div></div>`;
   const st = nav.next; if (!st) return "";
   const d = st.s - nav.s, road = st.type === "arrive" ? "" : (st.ref && st.name ? st.ref + " · " + st.name : st.name || st.ref);
-  return `<div class="card man"><div class="man-ic">${stepIcon(st)}</div><div><div class="man-d">${fmtD(d)}</div><div class="man-t">${esc(st.type === "arrive" ? "Hedefe varış" : stepText(st))}${road ? `<small>${esc(road)}</small>` : ""}</div></div></div>`;
+  return `<div class="card man"><div class="man-ic">${stepIcon(st)}</div><div><div class="man-d">${fmtD(d)}</div><div class="man-t">${esc(st.type === "arrive" ? "Hedefe varış" : stepText(st))}${road ? `<small>${esc(road)}</small>` : ""}</div>${nav.eta ? `<div class="man-eta">${esc(nav.eta)}</div>` : ""}</div></div>`;
 }
+// Navigasyonda alttaki çubuk gizlenir; sağ altta yalnız "Uyarı ekle" ve "Rotayı bitir" kalır
+function setNavMode(on) { document.body.classList.toggle("navmode", on); $("navFab").hidden = !on; if (!on) setAddPop(false); }
+$("fabAdd").onclick = () => setAddPop($("addPop").hidden);
+$("fabEnd").onclick = () => endNav();
+$("fabCenter").onclick = () => setFollow(true);
 // Rotadayken uyarılar rota üzerinden ölçülür: rotaya 25 m'den yakın ve önümüzde olanlar
 function routeAhead(f) {
   const list = [], s0 = nav.s, i0 = nav.idx;
@@ -1040,7 +1045,8 @@ $("mTypes").onclick = () => { $("sMenu").hidden = true; openTypes(); };
 function renderQuick() { $("addGrid").innerHTML = userTypes().map(t => `<button type="button" data-t="${t}">${icOf({ t })}<span>${esc(T[t].kisa || T[t].ad)}</span></button>`).join(""); }
 renderQuick();
 function setAddPop(open) {
-  $("addPop").hidden = !open; $("bAdd").setAttribute("aria-expanded", open);
+  $("addPop").hidden = !open; $("bAdd").setAttribute("aria-expanded", open); $("fabAdd").setAttribute("aria-expanded", open);
+  document.querySelector(".dock-in").classList.toggle("popopen", open);
   if (open) { renderQuick(); $("addPopH").textContent = pos ? "Bulunduğun yere ekle" : "Türü seç, sonra haritada yerini göster"; }
 }
 const pickPlace = t => startPick("Haritayı kaydır, artı işaretini uyarının yerine getir. (Haritada uzun basmak da olur.)", c => openAdd({ lat: c.lat, lon: c.lng, t }));
