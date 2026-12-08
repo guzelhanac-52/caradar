@@ -55,7 +55,7 @@ let points = store.get("points", []);
 if (!Array.isArray(points)) points = [];
 let osmNodes = store.get("osmNodes", []); // [id, lat, lon, kind, maxspeed|null, dir|null]
 if (!Array.isArray(osmNodes)) osmNodes = [];
-let pos = null, prevFix = null, follow = true, manualZoom = null, progMove = false;
+let pos = null, posView = null, prevFix = null, follow = true, manualZoom = null, progMove = false;
 let simRun = null; // test sürüşü
 const spoken = new Map();
 let lastBeep = 0, wakeLock = null, audio = null;
@@ -106,9 +106,10 @@ function removePoint(id) {
 }
 function quickAdd(t) {
   if (!pos) { toast("Önce konum gelmeli. Haritadan eklemek için “Uyarı ekle”ye bas."); return; }
-  if (T[t].two) { openAdd({ lat: pos.lat, lon: pos.lon, t }); return; }
-  const p = { id: uid(), t, lat: +pos.lat.toFixed(6), lon: +pos.lon.toFixed(6), at: today() };
-  if (pos.hdg != null && pos.spd > 3) p.dir = Math.round(pos.hdg);
+  if (T[t].two) { const q = posView || pos; openAdd({ lat: q.lat, lon: q.lon, t }); return; }
+  const q = posView || pos;
+  const p = { id: uid(), t, lat: +q.lat.toFixed(6), lon: +q.lon.toFixed(6), at: today() };
+  if (q.hdg != null && q.spd > 3) p.dir = Math.round(q.hdg);
   points.push(p); savePoints();
   toast(`${T[t].kisa || T[t].ad} eklendi${p.dir != null ? " (bu yön için)" : ""}.`, "Geri al", () => { points = points.filter(x => x.id !== p.id); savePoints(); }, "Düzenle", () => openAdd({ edit: p }));
 }
@@ -176,7 +177,7 @@ async function loadArea(lat, lon, force) {
   if (loading || (!force && Date.now() - lastTry < 45000)) return;
   loading = true; lastTry = Date.now(); setOsmState("Yol verisi indiriliyor…");
   const bN = bbox(lat, lon, 8000), bW = bbox(lat, lon, 2500);
-  const q = `[out:json][timeout:40];(node["highway"="speed_camera"](${bN});node["highway"="traffic_signals"](${bN});node["traffic_calming"~"^(bump|hump|table|cushion|yes)$"](${bN}););out body;way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](${bW});out tags geom;`;
+  const q = `[out:json][timeout:40];(node["highway"="speed_camera"](${bN});node["highway"="traffic_signals"](${bN});node["traffic_calming"~"^(bump|hump|table|cushion|yes)$"](${bN}););out body;way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](${bW});out body geom;`;
   for (let k = 0; k < OVP.length; k++) {
     const url = OVP[(ovpIdx + k) % OVP.length];
     try {
@@ -204,7 +205,7 @@ function ingest(j, lat, lon) {
       const dir = /^\d+(\.\d+)?$/.test(t.direction || "") ? +t.direction : ({ N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 }[t.direction] ?? null);
       byId.set(e.id, [e.id, +e.lat.toFixed(6), +e.lon.toFixed(6), kind, parseMax(t.maxspeed), dir]);
     } else if (e.type === "way" && e.geometry) {
-      nw.push({ id: e.id, t: e.tags || {}, g: e.geometry.map(p => [p.lat, p.lon]) });
+      nw.push({ id: e.id, t: e.tags || {}, n: e.nodes || [], g: e.geometry.map(p => [p.lat, p.lon]) });
     }
   }
   osmNodes = [...byId.values()];
@@ -216,8 +217,10 @@ function ingest(j, lat, lon) {
   $("osmInfo").textContent = `Çevrendeki OSM verisi: ${ways.length} yol parçası, 8 km içinde ${cams} radar. Son güncelleme ${new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}.`;
   drawOsm(true);
 }
+let nodeWays = new Map();
 function buildGrid() {
-  grid = new Map();
+  grid = new Map(); nodeWays = new Map(); curMatch = null; pend = 0;
+  ways.forEach((w, wi) => { for (const id of w.n) { let a = nodeWays.get(id); if (!a) nodeWays.set(id, a = []); a.push(wi); } });
   ways.forEach((w, wi) => {
     for (let j = 0; j < w.g.length - 1; j++) {
       const a = w.g[j], b = w.g[j + 1];
@@ -240,11 +243,14 @@ function parseMax(v) {
   m = v.match(/(\d+)/); return m ? +m[1] : null;
 }
 const DEF = { motorway: 120, trunk: 90, primary: 50, secondary: 50, tertiary: 50, unclassified: 50, residential: 30, living_street: 20, motorway_link: 70, trunk_link: 50, primary_link: 50, secondary_link: 50, tertiary_link: 50 };
-let curMatch = null;
+let curMatch = null, pend = 0;
+// İki yol ortak bir düğümde birleşiyor mu? (kavşaktan geçiş mümkün mü)
+function connected(a, b) { if (a === b) return true; for (const id of ways[a].n) { const l = nodeWays.get(id); if (l && l.includes(b)) return true; } return false; }
+// Konumu yola "mıknatısla": en yakın uygun yol parçasına dik izdüşüm. Bağlantısız bir yola sıçramak için 3 ardışık ölçüm gerekir.
 function matchRoad(lat, lon, hdg) {
   if (!ways.length) return null;
   const gx = Math.floor(lon / CELL), gy = Math.floor(lat / CELL); const k = Math.cos(lat * D2R);
-  let best = null, bs = 1e9; const seen = new Set();
+  let best = null, bs = 1e9, bestCur = null, bc = 1e9; const seen = new Set();
   for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
     const c = grid.get((gx + dx) + ":" + (gy + dy)); if (!c) continue;
     for (let i = 0; i < c.length; i += 2) {
@@ -259,11 +265,19 @@ function matchRoad(lat, lon, hdg) {
         if (dir < 0 && ow) continue; if (dir > 0 && w.t.oneway === "-1") continue;
         const bb = dir > 0 ? sb : (sb + 180) % 360;
         const ad = hdg == null ? 0 : Math.abs(adiff(hdg, bb)); if (hdg != null && ad > 60) continue;
-        let s = d + ad * 0.3; if (curMatch && curMatch.wi === wi && curMatch.dir === dir) s -= 6;
-        if (s < bs) { bs = s; best = { wi, dir }; }
+        let s = d + ad * 0.3;
+        const isCur = curMatch && curMatch.wi === wi && curMatch.dir === dir;
+        if (isCur) s -= 6; else if (curMatch && !connected(curMatch.wi, wi)) s += 8;
+        const m = { wi, dir, d, bb, lat: a[0] + (b[0] - a[0]) * t, lon: a[1] + (b[1] - a[1]) * t };
+        if (s < bs) { bs = s; best = m; }
+        if (isCur && s < bc) { bc = s; bestCur = m; }
       }
     }
   }
+  if (best && bestCur && best.wi !== bestCur.wi && !connected(best.wi, bestCur.wi)) {
+    if (++pend < 3) return bestCur;
+  }
+  pend = 0;
   return best;
 }
 function roadInfo(m) {
@@ -395,20 +409,23 @@ function onFix(f) {
   if (f.spd == null) f.spd = 0;
   prevFix = { lat: f.lat, lon: f.lon, ts: f.ts }; pos = f;
 
-  const ll = [f.lat, f.lon];
-  if (!meMk) { meMk = L.marker(ll, { icon: meIcon, interactive: false, zIndexOffset: 1000 }).addTo(map); accC = L.circle(ll, { radius: f.acc || 10, stroke: false, fillColor: "#1d5bb8", fillOpacity: .12, interactive: false }).addTo(map); }
-  meMk.setLatLng(ll); accC.setLatLng(ll).setRadius(Math.min(f.acc || 10, 200));
-  const svg = meMk.getElement() && meMk.getElement().querySelector("svg"); if (svg && f.hdg != null) svg.style.transform = `rotate(${f.hdg}deg)`;
-  if (follow) followTo(f);
-
   if (!wayCenter || dist(f.lat, f.lon, wayCenter[0], wayCenter[1]) > 1500) loadArea(f.lat, f.lon);
-
   curMatch = matchRoad(f.lat, f.lon, f.spd > 2 ? f.hdg : null);
   const R = curMatch ? roadInfo(curMatch) : null;
-  corridor(f);
-  const items = aheadList(f);
-  renderHud(f, R, items);
-  speakFor(items, f, R && !R.est ? R.lim : null);
+  // Ekranda ve uyarılarda yola yapıştırılmış konum kullanılır; yol yoksa ham GPS.
+  const v = curMatch ? Object.assign({}, f, { lat: curMatch.lat, lon: curMatch.lon, hdg: f.spd > 2 || f.hdg == null ? curMatch.bb : f.hdg, snap: true }) : f;
+  posView = v;
+
+  const ll = [v.lat, v.lon];
+  if (!meMk) { meMk = L.marker(ll, { icon: meIcon, interactive: false, zIndexOffset: 1000 }).addTo(map); accC = L.circle(ll, { radius: f.acc || 10, stroke: false, fillColor: "#1d5bb8", fillOpacity: .12, interactive: false }).addTo(map); }
+  meMk.setLatLng(ll); accC.setLatLng([f.lat, f.lon]).setRadius(Math.min(f.acc || 10, 200));
+  const svg = meMk.getElement() && meMk.getElement().querySelector("svg"); if (svg && v.hdg != null) svg.style.transform = `rotate(${v.hdg}deg)`;
+  if (follow) followTo(v);
+
+  corridor(v);
+  const items = aheadList(v);
+  renderHud(v, R, items);
+  speakFor(items, v, R && !R.est ? R.lim : null);
   renderAvg();
   if (Math.random() < 0.05) store.set("last", [+f.lat.toFixed(5), +f.lon.toFixed(5), Math.round(map.getZoom())]);
 }
@@ -628,5 +645,5 @@ drawUser(); drawOsm(true);
 $("goGps").onclick = () => { unlockAudio(); $("start").hidden = true; startGps(); keepAwake(); renderStatus(); };
 $("goSim").onclick = () => { unlockAudio(); $("start").hidden = true; setFollow(false); renderStatus(); };
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => { });
-window.YR = { onFix, ingest, get points() { return points; } }; // test için
+window.YR = { onFix, ingest, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
 }
