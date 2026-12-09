@@ -115,7 +115,7 @@ const OSMT = {
 };
 // hız aşımı payı: 82 ve altı sınırlarda +5, üstünde +10
 const tolFor = lim => lim <= 82 ? 5 : 10;
-const T = {};
+const T = {}; var setReady = false;
 let ctypes = store.get("types", []), typeOv = store.get("typeOv", {});
 if (!Array.isArray(ctypes)) ctypes = []; if (!typeOv || typeof typeOv !== "object") typeOv = {};
 const sayFor = (range, cam) => cam ? [Math.round(range * 0.67 / 50) * 50, Math.round(range * 0.28 / 50) * 50] : [Math.round(range * 0.67 / 50) * 50];
@@ -131,6 +131,7 @@ function buildTypes() {
     T[c.id] = { id: c.id, ad: c.ad, ses: c.ad.toLocaleLowerCase("tr"), ic: c.img ? imgIcon(c.img) : (SHAPES[c.shape] || SHAPES.tri).mk(esc(c.txt || "!")), range, voice, say: voice ? sayFor(range, false) : [], hot: Math.round(range * 0.45), lim: !!c.lim, user: 1 };
   }
   Object.assign(T, OSMT);
+  if (typeof applySigV === "function" && setReady) applySigV();
 }
 buildTypes();
 // Noktaya özel simge: ortalama hız levhaları kendi sınırını gösterir
@@ -152,8 +153,11 @@ function icOf(c) {
 const userTypes = () => Object.keys(BT).concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
 
 /* ---------- durum ---------- */
-const DEF_SET = { vmode: "rec", voice: "", rate: 1.02, limsg: true, theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, prov: true, sound: false, simV: 100, up: "hdg", tilt: false };
+const DEF_SET = { vmode: "rec", voice: "", rate: 1.02, limsg: true, theme: "auto", tol: 6, osm: true, sig: true, sigV: true, bump: true, lanes: true, prov: true, sound: false, simV: 100, up: "hdg", tilt: false };
 let set = Object.assign({}, DEF_SET, store.get("set", {}));
+// haritadaki trafik ışıkları: ayar açıksa 150 m kala sesli
+function applySigV() { T.isik = Object.assign({}, OSMT.isik, { say: set.sigV ? [150] : [] }); }
+setReady = true; applySigV();
 // Eğik görünüm iPhone'da haritayla rota çizgisini kaydırıyor ve altta siyah boşluk bırakıyordu: bir kereliğine kapatılır
 if (!store.get("tiltOff1", false)) { set.tilt = false; store.set("set", set); store.set("tiltOff1", true); }
 // test sürüşü hızı bir kereliğine 100 km/s yapılır
@@ -623,7 +627,7 @@ function speakFor(items, f, roadLim) {
         const txt = `Dikkat, ${gap} metre arayla ${SAYI[n] || n} ${nm} var.`;
         const k = ITEMK[it.c.t];
         if (k === "kasis") speak(["dikkat", "a" + gap, "kasis" + Math.min(n, 5)], txt, false, ["kasisvar"]);
-        else speak([], txt);
+        else speak(k && !ty.custom ? [it.d > 60 ? distKey("i", it.d) : null, k] : [], txt);
         return;
       }
       // "300 metre ileride radar. Hız sınırı 82." — mesafe ekrandaki gibi yuvarlanır
@@ -1602,7 +1606,7 @@ function openMenu() {
   $("sysVoice").hidden = set.vmode === "rec";
   for (const b of $("segRate").children) b.setAttribute("aria-pressed", Math.abs(+b.dataset.v - (set.rate || 1.02)) < 0.01);
   fillVoices();
-  $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oBump").checked = set.bump; $("oLimsg").checked = set.limsg; $("oLanes").checked = set.lanes; $("oProv").checked = set.prov;
+  $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oSigV").checked = set.sigV; $("oBump").checked = set.bump; $("oLimsg").checked = set.limsg; $("oLanes").checked = set.lanes; $("oProv").checked = set.prov;
   if (!$("osmInfo").textContent) $("osmInfo").textContent = osmNodes.length ? `Kayıtlı OSM noktası: ${osmNodes.length}. Yol verisi konum gelince indirilir.` : "Harita verisi konum gelince indirilir.";
   $("sMenu").hidden = false;
 }
@@ -1615,6 +1619,7 @@ $("segVmode").onclick = e => { const b = e.target.closest("button"); if (!b) ret
 $("segUp").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.up = b.dataset.v; saveSet(); applyUp(); if (follow && posView) followTo(posView); openMenu(); };
 
 $("oProv").onchange = e => { set.prov = e.target.checked; saveSet(); };
+$("oSigV").onchange = e => { set.sigV = e.target.checked; saveSet(); buildTypes(); };
 for (const [id, k] of [["oOsm", "osm"], ["oSig", "sig"], ["oBump", "bump"], ["oLanes", "lanes"], ["oLimsg", "limsg"]]) $(id).onchange = e => { set[k] = e.target.checked; saveSet(); lyOsm.clearLayers(); osmMk.clear(); drawOsm(true); };
 $("simGo").onclick = () => { $("sMenu").hidden = true; beginSimDraw(); };
 $("simStop").onclick = () => { $("sMenu").hidden = true; stopSim(); };
@@ -1789,7 +1794,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.45"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.46"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
