@@ -600,8 +600,13 @@ function speakFor(items, f, roadLim) {
       if (it.c.lim) s += ` Hız sınırı ${it.c.lim}.`;
       // hız aşımı sesli söylenmez (şimdilik)
       const ik = ITEMK[it.c.t];
-      // kasis: "Dikkat, kasis var." (kayıt voice/kasisvar.mp3 yoksa eski "… ileride kasis" kaydı çalar)
-      if (ik === "kasis") { speak(vbuf.kasisvar ? ["kasisvar"] : [it.d > 60 ? distKey("i", it.d) : null, "kasis"], "Dikkat, kasis var."); return; }
+      // İlk uyarı "Dikkat, ileride … var." biçiminde (kasis, radar, polis, seyyar); sonrakiler mesafeli
+      const DV = { kasis: ["kasisvar", "Dikkat, yolda kasis var."], radar: ["radarvar", "Dikkat, ileride sabit radar var."], polis: ["polisvar", "Dikkat, ileride polis kontrol noktası var."], seyyar: ["seyyarvar", "Dikkat, ileride sık uygulanan seyyar radar noktası var."] }[ik];
+      if (DV && !spoken.has("dv:" + it.c.key) && !ty.custom && !sg) {
+        spoken.set("dv:" + it.c.key, Date.now());
+        const lk = it.c.lim ? limKey(it.c.lim) : null;
+        speak([DV[0], lk], DV[1] + (it.c.lim ? ` Hız sınırı ${it.c.lim}.` : "")); return;
+      }
       speak(ik && !ty.custom ? [it.d > 60 ? distKey("i", it.d) : null, ik, it.c.lim ? limKey(it.c.lim) : null] : [], s.charAt(0).toUpperCase() + s.slice(1));
     });
   }
@@ -647,11 +652,11 @@ function corridor(f) {
   for (const p of points) {
     if (p.t === "avgA" && !corr && dist(f.lat, f.lon, p.lat, p.lon) < 40 && dirOk(p, f) && !(corrDone && corrDone.id === p.id && odoT - corrDone.at < 120)) {
       corr = { id: p.id, lim: p.lim || 0, o0: odo, t0: odoT }; corrDone = null;
-      speak(["avgstart", p.lim ? limKey(p.lim) : null], `Ortalama hız denetimi başladı${p.lim ? ", sınır " + p.lim : ""}.`);
+      speak(["avgstart", p.lim ? limKey(p.lim) : null], `Dikkat, ortalama hız tespit sistemi başlangıcı.${p.lim ? " Hız sınırı " + p.lim + "." : ""}`);
     } else if (p.t === "avgB" && corr && odo - corr.o0 > 200 && dist(f.lat, f.lon, p.lat, p.lon) < 45 && dirOk(p, f)) {
       const avg = (odo - corr.o0) / Math.max(1, odoT - corr.t0) * 3.6;
       corrDone = { id: corr.id, lim: corr.lim, avg, len: odo - corr.o0, at: odoT }; corr = null;
-      speak(["avgend"], `Ortalama hız denetimi bitti. Ortalaman ${Math.round(avg)}.`);
+      speak(["avgend"], `Ortalama hız tespit sistemi sonu. Ortalamanız ${Math.round(avg)}.`);
     }
   }
   if (corr && (odo - corr.o0 > 80000 || odoT - corr.t0 > 5400)) corr = null;
@@ -699,7 +704,7 @@ function say(text, force) {
    Kaydı olmayan parçalar (yer/yol adları) söylenmez. */
 const VDIST = [2000, 1000, 800, 600, 500, 400, 350, 300, 250, 200, 150, 100, 50];
 const VLIM = [20, 30, 40, 50, 60, 70, 80, 82, 90, 100, 110, 120, 130, 140];
-const VKEYS = [...VDIST.map(d => "i" + d), ...VDIST.map(d => "s" + d), ..."radar seyyar edsRed avgA avgB polis isikU yaya kasis kasisvar cukur viraj okul kaza yon isik limsg".split(" "), ...VLIM.map(n => "l" + n), ..."left right slight_left slight_right sharp_left sharp_right straight uturn rb rb1 rb2 rb3 rb4 rbx onr onl offr offl forkr forkl merge arrsoon then ready arrived soundon avgstart avgend prov".split(" ")];
+const VKEYS = [...VDIST.map(d => "i" + d), ...VDIST.map(d => "s" + d), ..."radar seyyar edsRed avgA avgB polis isikU yaya kasis kasisvar radarvar polisvar seyyarvar cukur viraj okul kaza yon isik limsg".split(" "), ...VLIM.map(n => "l" + n), ..."left right slight_left slight_right sharp_left sharp_right straight uturn rb rb1 rb2 rb3 rb4 rbx onr onl offr offl forkr forkl merge arrsoon then ready arrived soundon avgstart avgend prov".split(" ")];
 const vbuf = {}; let vloading = null, vqueue = Promise.resolve(), vEnd = 0;
 function loadVoice() {
   if (vloading) return vloading;
@@ -1152,7 +1157,7 @@ function navUpdate(f) {
   if (p.d > 45 && (f.acc || 0) < 60) nav.offN++; else { nav.offN = 0; if (p.s >= nav.s - 30) { nav.s = p.s; nav.idx = p.i; splitRoute(); } }
   if (nav.offN >= 3 && !navBusy && Date.now() - nav.lastReq > 12000) {  routeTo(nav.dest, { quiet: true }); return; }
   const rem = Math.max(0, nav.total - nav.s);
-  if (rem < 30 && nav.offN === 0) { const t0 = nav.start; speak(["arrived"], "Varış yerine ulaştınız."); endNav(true); showArrive(t0); return; }
+  if (rem < 30 && nav.offN === 0) { const t0 = nav.start; speak(["arrived"], "Varış noktasına ulaştınız."); endNav(true); showArrive(t0); return; }
   // sıradaki manevra
   let ni = nav.steps.findIndex(st => st.s > nav.s + 3 && !silentStep(st));
   const st = ni >= 0 ? nav.steps[ni] : null;
@@ -1582,7 +1587,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.41"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.42"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
