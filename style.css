@@ -18,8 +18,8 @@ button{cursor:pointer}
 svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 
 #map{position:fixed;left:0;top:0;width:100vw;height:100vh;transform-origin:50% 50%;background:#d9d4cc}
-body.night #map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.9) saturate(.7)}
-body.night #map{background:#1b1f22}
+body.night #map .leaflet-tile-pane,body.tunnel #map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.9) saturate(.7)}
+body.night #map,body.tunnel #map{background:#1b1f22}
 .leaflet-control-attribution{font-size:10px!important;margin-bottom:calc(var(--dock-h,96px) + var(--mapx) + 2px)!important}
 .leaflet-control-zoom{display:none}
 
@@ -205,7 +205,19 @@ hr{border:0;border-top:1px solid var(--line);margin:2px 0}
 .prov-sv{width:min(320px,100%);height:auto;filter:drop-shadow(0 4px 10px rgba(0,0,0,.5))}
 
 /* Navigasyon modu: alt çubuk yok, sağ altta iki düğme */
-#navFab{position:fixed;right:max(12px,var(--sr));bottom:calc(var(--sb) + 14px - var(--gap,0px));z-index:650;display:flex;gap:8px}
+#navFab{position:fixed;left:max(10px,var(--sl));right:max(10px,var(--sr));bottom:calc(var(--sb) + 10px - var(--gap,0px));z-index:650;display:flex;align-items:center;gap:8px;max-width:720px;margin:0 auto;padding:12px 10px 10px 16px;border-radius:20px;background:var(--panel);border:1px solid var(--line);box-shadow:0 6px 20px rgba(0,0,0,.5);overflow:hidden}
+.nprog{position:absolute;left:0;right:0;top:0;height:5px;background:rgba(255,255,255,.12)}
+.nprog i{display:block;height:100%;width:0;background:#3fd07f;transition:width 1s linear}
+.ninfo{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.1}
+.ninfo b{font-size:32px;font-weight:800;color:#3fd07f;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ninfo span{font-size:18px;font-weight:600;margin-top:3px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fbtn{flex:0 0 auto;width:54px;height:54px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--fg);padding:0}
+.fbtn .i{width:26px;height:26px}
+.fbtn.add{background:var(--blue);border-color:#3f78d0;color:#fff}
+.fbtn.end{color:#ff9b9b}
+.fbtn.snd .off,.fbtn.snd[aria-pressed="false"] .on{display:none}
+.fbtn.snd[aria-pressed="false"] .off{display:block}
+.fbtn.snd[aria-pressed="false"]{color:#ff9b9b}
 #navFab[hidden]{display:none}
 .fab{display:flex;align-items:center;gap:6px;min-height:52px;padding:0 16px;border-radius:26px;border:1px solid var(--line);background:var(--panel);color:var(--fg);font-size:15px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.45)}
 .fab.add{background:var(--blue);border-color:#3f78d0;color:#fff}
@@ -213,11 +225,11 @@ hr{border:0;border-top:1px solid var(--line);margin:2px 0}
 .fab .i{width:22px;height:22px}
 body.navmode .dock-in>.navrow,body.navmode .dock-in>.road,body.navmode .dock-in>.status,body.navmode .dock-in>.bar{display:none}
 body.navmode .dock-in:not(.popopen){display:none}
-body.navmode #dock{padding:0 max(10px,var(--sr)) calc(var(--sb) + 76px) max(10px,var(--sl))}
+body.navmode #dock{padding:0 max(10px,var(--sr)) calc(var(--sb) + 96px) max(10px,var(--sl))}
 body.navmode .dock-in{border-radius:14px;border:1px solid var(--line);padding:8px;max-width:720px;margin:0 auto}
 body.navmode .dock-in::after{display:none}
 #fabCenter{position:fixed;right:max(12px,var(--sr));bottom:calc(var(--dock-h,80px) + 12px - var(--gap,0px));z-index:650}
-body.navmode #fabCenter{bottom:calc(var(--sb) + 76px - var(--gap,0px))}
+body.navmode #fabCenter{bottom:calc(var(--sb) + 100px - var(--gap,0px))}
 .man-eta{grid-column:1/-1;margin-top:4px;font-size:13px;color:#cfe3ff;font-variant-numeric:tabular-nums}
 .fab[hidden]{display:none}
 
@@ -336,3 +348,6 @@ html.iosgap #dock,html.iosgap #navFab,html.iosgap #fabCenter,html.iosgap .sheet,
 #next .wbig .big-d{font-size:20px}
 #next .wbig .big-lim{left:56px;top:-6px;width:32px;height:32px;font-size:14px;border-width:4px}
 #next .wsg .sign-sv{width:min(220px,58vw);height:auto;filter:drop-shadow(0 2px 5px rgba(0,0,0,.5))}
+
+.tarrow{background:none;border:0}
+.tarrow svg{width:26px;height:26px;display:block}

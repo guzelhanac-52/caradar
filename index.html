@@ -65,10 +65,13 @@
 
 <button type="button" id="fabCenter" class="fab" hidden aria-label="Konumuma dön"><svg class="i" viewBox="0 0 24 24"><path d="M3 11 21 3l-8 18-2-8z"/></svg><span>Ortala</span></button>
 
-<!-- Navigasyondayken sağ altta yalnız bu iki düğme -->
+<!-- Navigasyondayken altta: kalan süre/mesafe/varış, ilerleme çubuğu, ses, uyarı ekle, rotayı bitir -->
 <div id="navFab" hidden>
-  <button type="button" id="fabAdd" class="fab add" aria-controls="addPop"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Uyarı ekle</span></button>
-  <button type="button" id="fabEnd" class="fab end"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg><span>Rotayı bitir</span></button>
+  <div class="nprog"><i id="navProg"></i></div>
+  <div class="ninfo"><b id="navMin">–</b><span id="navSub"></span></div>
+  <button type="button" id="fabSound" class="fbtn snd" aria-pressed="false" aria-label="Ses"><svg class="i on" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg><svg class="i off" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6"/></svg></button>
+  <button type="button" id="fabAdd" class="fbtn add" aria-controls="addPop" aria-label="Uyarı ekle"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button type="button" id="fabEnd" class="fbtn end" aria-label="Rotayı bitir"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
 </div>
 
 <!-- Uyarı ekleme / düzenleme -->

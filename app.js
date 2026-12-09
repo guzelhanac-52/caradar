@@ -104,6 +104,7 @@ const BT = {
   kasis: { ad: "Kasis", ic: IC.kasis, range: 200 },
   okul: { ad: "Okul geçidi", kisa: "Okul geçidi", ic: IC.okul, range: 450, lim: true },
   yon: { ad: "Yön tabelası", ses: "yön tabelası", ic: IC.yon, range: 500 },
+  kazab: { ad: "Sık kaza yapılan bölge", kisa: "Kaza bölgesi", ses: "sık kaza yapılan bölge", ic: IC.kaza, range: 600 },
   hizsin: { ad: "Hız sınırı levhası", kisa: "Hız sınırı", ses: "hız sınırı", ic: limIcon("?"), range: 200, lim: true }
 };
 const OSMT = {
@@ -551,10 +552,13 @@ function applyUserLim(f, R) {
 }
 
 /* ---------- uyarı motoru ---------- */
+// Okul geçidi uyarısı gece (19:00–07:00) ve hafta sonu verilmez
+function schoolOff() { const n = new Date(), h = n.getHours(), d = n.getDay(); return h >= 19 || h < 7 || d === 0 || d === 6; }
 function candidates() {
-  const out = [];
+  const out = [], noSchool = schoolOff();
   for (const p of points) {
     if (!T[p.t]) continue;
+    if (p.t === "okul" && noSchool) continue;
     out.push({ key: p.id, t: p.t, lat: p.lat, lon: p.lon, lim: p.lim, note: p.note, dir: p.dir, p });
   }
   for (const n of osmNodes) {
@@ -566,12 +570,28 @@ function candidates() {
   if (set.limsg) for (const l of limSigns) out.push({ key: l.key, t: "limsg", lat: l.lat, lon: l.lon, lim: l.lim, dir: l.dir });
   return out;
 }
+/* Peş peşe aynı tür uyarılar (aralarında en çok 200 m): üstte yalnız ilki gösterilir, ses ilkinde hepsini birden söyler.
+   Radar/EDS türleri birleştirilmez. Sıradakileri saymak için bu türler biraz daha uzaktan aranır. */
+const GROUP_GAP = 200, GROUP_EXT = 800;
+const groupKind = c => { const ty = T[c.t]; if (!ty || ty.cam || /^(limsg|hizsin|yon)$/.test(c.t)) return null; return ITEMK[c.t] || c.t; };
+function groupItems(list) {
+  const last = new Map(), out = [];
+  for (const it of list) {
+    const k = groupKind(it.c);
+    const g = k && last.get(k);
+    if (g && it.d - g.lastD <= GROUP_GAP) { g.head.fol.push(it); g.head.gaps.push(it.d - g.lastD); g.lastD = it.d; continue; }
+    it.fol = []; it.gaps = [];
+    if (k) last.set(k, { head: it, lastD: it.d });
+    if (it.d <= it.ty.range) out.push(it);
+  }
+  return out;
+}
 function aheadList(f) {
   if (nav && nav.offN === 0 && nav.off < 45) return routeAhead(f);
   const list = []; const moving = f.hdg != null && f.spd > 1.5;
   for (const c of candidates()) {
-    const ty = T[c.t]; if (Math.abs(c.lat - f.lat) > 0.012 || Math.abs(c.lon - f.lon) > 0.016) continue;
-    const d = dist(f.lat, f.lon, c.lat, c.lon); if (d > ty.range) continue;
+    const ty = T[c.t]; if (Math.abs(c.lat - f.lat) > 0.02 || Math.abs(c.lon - f.lon) > 0.025) continue;
+    const d = dist(f.lat, f.lon, c.lat, c.lon); if (d > ty.range + (groupKind(c) ? GROUP_EXT : 0)) continue;
     if (moving) {
       const rel = Math.abs(adiff(f.hdg, brg(f.lat, f.lon, c.lat, c.lon)));
       if (d > 8 && rel > 100) continue; // geride kaldı
@@ -581,7 +601,7 @@ function aheadList(f) {
     list.push({ c, d, ty });
   }
   list.sort((a, b) => a.d - b.d);
-  return list;
+  return groupItems(list);
 }
 function speakFor(items, f, roadLim) {
   if (!(f.hdg != null && f.spd > 2)) return;
@@ -592,6 +612,18 @@ function speakFor(items, f, roadLim) {
       const key = it.c.key + ":" + si; if (spoken.has(key)) return;
       if (si < ty.say.length - 1 && it.d < ty.say[si + 1]) { spoken.set(key, Date.now()); return; } // sonraki eşiği zaten geçtik
       spoken.set(key, Date.now());
+      // peş peşe gelenler bu uyarıyla birlikte söylenir; sırası gelince ayrıca söylenmez
+      for (const x of it.fol || []) { x.ty.say.forEach((_, j) => spoken.set(x.c.key + ":" + j, Date.now())); spoken.set("dv:" + x.c.key, Date.now()); }
+      if (it.fol && it.fol.length && !spoken.has("dv:" + it.c.key)) {
+        spoken.set("dv:" + it.c.key, Date.now());
+        const n = it.fol.length + 1, gap = gapRound(it.gaps.reduce((a, b) => a + b, 0) / it.gaps.length);
+        const nm = (ty.ses || ty.kisa || ty.ad).toLocaleLowerCase("tr");
+        const txt = `Dikkat, ${gap} metre arayla ${SAYI[n] || n} ${nm} var.`;
+        const k = ITEMK[it.c.t];
+        if (k === "kasis") speak(["dikkat", "a" + gap, "kasis" + Math.min(n, 5)], txt, false, ["kasisvar"]);
+        else speak([], txt);
+        return;
+      }
       // "300 metre ileride radar. Hız sınırı 82." — mesafe ekrandaki gibi yuvarlanır
       const r = it.d > 60 ? `${navKm(it.d > 100 ? Math.round(it.d / 50) * 50 : Math.round(it.d / 10) * 10)} ileride ` : "";
       const sg = it.c.t === "yon" && it.c.p && it.c.p.sign;
@@ -601,17 +633,106 @@ function speakFor(items, f, roadLim) {
       // hız aşımı sesli söylenmez (şimdilik)
       const ik = ITEMK[it.c.t];
       // İlk uyarı "Dikkat, ileride … var." biçiminde (kasis, radar, polis, seyyar); sonrakiler mesafeli
-      const DV = { kasis: ["kasisvar", "Dikkat, yolda kasis var."], radar: ["radarvar", "Dikkat, ileride sabit radar var."], polis: ["polisvar", "Dikkat, ileride polis kontrol noktası var."], seyyar: ["seyyarvar", "Dikkat, ileride sık uygulanan seyyar radar noktası var."] }[ik];
+      const DV = { kasis: ["kasisvar", "Dikkat, yolda kasis var."], radar: ["radarvar", "Dikkat, ileride sabit radar var."], polis: ["polisvar", "Dikkat, ileride polis kontrol noktası var."], seyyar: ["seyyarvar", "Dikkat, ileride sık uygulanan seyyar radar noktası var."], kazab: ["kazab", "Dikkat, sık kaza yapılan bölge."] }[ik];
       if (DV && !spoken.has("dv:" + it.c.key) && !ty.custom && !sg) {
         spoken.set("dv:" + it.c.key, Date.now());
         const lk = it.c.lim ? limKey(it.c.lim) : null;
-        speak([DV[0], lk], DV[1] + (it.c.lim ? ` Hız sınırı ${it.c.lim}.` : "")); return;
+        speak([DV[0], lk], DV[1] + (it.c.lim ? ` Hız sınırı ${it.c.lim}.` : ""), false, ik === "kazab" ? ["kaza"] : null); return;
       }
       speak(ik && !ty.custom ? [it.d > 60 ? distKey("i", it.d) : null, ik, it.c.lim ? limKey(it.c.lim) : null] : [], s.charAt(0).toUpperCase() + s.slice(1));
     });
   }
   const now = Date.now(); for (const [k, t] of spoken) if (now - t > 4 * 60 * 1000) spoken.delete(k);
 }
+
+/* ---------- tünel ----------
+   Tünel OSM'de yol parçasının "tunnel" etiketiyle bilinir. Girişten önce sesli uyarı, içeride radar varsa ayrıca uyarı;
+   içeride harita koyulaşır. GPS kesilince araç son hızıyla (rotadaysa rota boyunca) ilerliyor sayılır. */
+const isTun = w => !!w.t.tunnel && w.t.tunnel !== "no" && w.t.tunnel !== "culvert";
+// (lat, lon) noktasında, yönü hdg'ye uyan (iki yönde de) en yakın yol parçası
+function wayAt(lat, lon, hdg, maxd) {
+  const gx = Math.floor(lon / CELL), gy = Math.floor(lat / CELL), k = Math.cos(lat * D2R); let best = null, bd = maxd;
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const c = grid.get((gx + dx) + ":" + (gy + dy)); if (!c) continue;
+    for (let i = 0; i < c.length; i += 2) {
+      const w = ways[c[i]]; if (!w.t.highway) continue;
+      const a = w.g[c[i + 1]], b = w.g[c[i + 1] + 1];
+      const ax = (a[1] - lon) * k * 111320, ay = (a[0] - lat) * 110540, bx = (b[1] - lon) * k * 111320, by = (b[0] - lat) * 110540;
+      const vx = bx - ax, vy = by - ay, t = Math.max(0, Math.min(1, -(ax * vx + ay * vy) / (vx * vx + vy * vy || 1)));
+      const d = Math.hypot(ax + t * vx, ay + t * vy); if (d >= bd) continue;
+      if (hdg != null) { const sb = Math.atan2(vx, vy) * R2D, ad = Math.abs(adiff(hdg, sb)); if (Math.min(ad, 180 - ad) > 35) continue; }
+      bd = d; best = w;
+    }
+  }
+  return best;
+}
+const tunAt = (lat, lon, hdg) => { const w = wayAt(lat, lon, hdg, 12); return w && isTun(w) ? w : null; };
+// Önümüzdeki ilk tünel: { d: girişe kalan, len: uzunluk } (rotadaysa rota boyunca, değilse gidiş yönünde düz)
+function tunnelAhead(f) {
+  if (!ways.length || f.hdg == null) return null;
+  const onR = nav && nav.offN === 0 && nav.off < 45;
+  const at = x => {
+    if (onR) { const p = routePt(Math.min(nav.total, nav.s + x)); return [p.lat, p.lon, p.hdg]; }
+    return [f.lat + Math.cos(f.hdg * D2R) * x / 110540, f.lon + Math.sin(f.hdg * D2R) * x / (111320 * Math.cos(f.lat * D2R)), f.hdg];
+  };
+  const lim = onR ? Math.min(700, nav.total - nav.s) : 500;
+  for (let x = 20; x <= lim; x += 20) {
+    const tw = tunAt(...at(x)); if (!tw) continue;
+    let e = x; while (e < x + 4000 && (!onR || nav.s + e < nav.total) && tunAt(...at(e + 20))) e += 20;
+    const p = at(x);
+    return { d: x, len: e - x + 20, lat: p[0], lon: p[1], hdg: p[2], at, id: tw.id };
+  }
+  return null;
+}
+let inTun = false, tunAhead = null, tunOutN = 0;
+function tunnelCheck(f, R) {
+  const moving = f.spd > 3 && f.hdg != null;
+  tunAhead = moving ? tunnelAhead(f) : null;
+  const t = tunAhead;
+  if (t && !inTun && t.d > 40 && t.d <= Math.max(250, f.spd * 12)) {
+    const key = "tun:" + t.id;
+    if (!spoken.has(key)) {
+      spoken.set(key, Date.now());
+      // tünelin içinde radar var mı?
+      const cam = candidates().some(c => {
+        if (!T[c.t] || !T[c.t].cam) return false;
+        if (dist(f.lat, f.lon, c.lat, c.lon) > t.d + t.len + 60) return false;
+        for (let x = t.d; x <= t.d + t.len; x += 20) { const p = t.at(x); if (dist(p[0], p[1], c.lat, c.lon) < 25 && (c.dir == null || Math.abs(adiff(p[2], c.dir)) < 65)) return true; }
+        return false;
+      });
+      speak(["tunel"], "Tünele gireceksiniz.");
+      if (cam) speak(["tunelradar"], "Dikkat, tünelde radar var.");
+    }
+  }
+  // içeride harita koyulaşır (çıkışta iki ölçüm sonra eski haline döner)
+  const now = !!(R && R.tunnel);
+  if (now) { inTun = true; tunOutN = 0; } else if (inTun && ++tunOutN >= 2) inTun = false;
+  document.body.classList.toggle("tunnel", inTun);
+}
+// GPS kesintisinde tahmini konum (yalnız tünelde ya da tünel girişine çok yakınken)
+let dr = null, lastReal = 0, lastRealFix = null;
+setInterval(() => {
+  if (simRun || !lastRealFix) return;
+  const now = Date.now();
+  if (now - lastReal < 2500) { dr = null; return; }
+  const v = dr ? dr.v : (pos && pos.spd) || lastRealFix.spd || 0;
+  if (!dr) {
+    const ok = v > 3 && (inTun || (tunAhead && tunAhead.d < 200));
+    if (!ok) return;
+    const maxT = tunAhead ? (tunAhead.d + tunAhead.len) / v * 1.5 + 20 : 120;
+    dr = { t0: now, t: lastReal, v, s: nav && nav.offN === 0 ? nav.s : null, lat: (posView || lastRealFix).lat, lon: (posView || lastRealFix).lon, hdg: (posView || lastRealFix).hdg, maxT: Math.min(900, maxT) * 1000 };
+  }
+  if (now - dr.t0 > dr.maxT) { dr = null; return; }
+  const dt = (now - dr.t) / 1000; dr.t = now;
+  let p;
+  if (dr.s != null && nav) { dr.s = Math.min(nav.total, dr.s + dr.v * dt); p = routePt(dr.s); }
+  else {
+    const h = posView && posView.hdg != null ? posView.hdg : dr.hdg, m = dr.v * dt;
+    p = { lat: dr.lat + Math.cos(h * D2R) * m / 110540, lon: dr.lon + Math.sin(h * D2R) * m / (111320 * Math.cos(dr.lat * D2R)), hdg: h };
+  }
+  dr.lat = p.lat; dr.lon = p.lon; dr.hdg = p.hdg;
+  onFix({ lat: p.lat, lon: p.lon, spd: dr.v, hdg: p.hdg, acc: 20, ts: now, dr: true });
+}, 1000);
 
 /* ---------- il sınırı tabelası ---------- */
 // Her ~1 km'de Overpass'a "bu nokta hangi ilde" diye sorulur; il değişince mavi il sınırı levhası çıkar.
@@ -702,9 +823,12 @@ function say(text, force) {
 /* ---------- kayıtlı kadın sesi (voice/*.mp3) ----------
    Sabit cümle parçaları bir kere indirilir (çevrimdışı çalışır) ve art arda çalınır: "300 metre ileride" + "radar" + "hız sınırı 50".
    Kaydı olmayan parçalar (yer/yol adları) söylenmez. */
+const VGAP = [10, 20, 30, 40, 50, 100, 150, 200];
+const SAYI = { 2: "iki", 3: "üç", 4: "dört", 5: "beş", 6: "altı", 7: "yedi", 8: "sekiz", 9: "dokuz", 10: "on" };
+const gapRound = g => VGAP.reduce((a, b) => Math.abs(b - g) < Math.abs(a - g) ? b : a);
 const VDIST = [2000, 1000, 800, 600, 500, 400, 350, 300, 250, 200, 150, 100, 50];
 const VLIM = [20, 30, 40, 50, 60, 70, 80, 82, 90, 100, 110, 120, 130, 140];
-const VKEYS = [...VDIST.map(d => "i" + d), ...VDIST.map(d => "s" + d), ..."radar seyyar edsRed avgA avgB polis isikU yaya kasis kasisvar radarvar polisvar seyyarvar cukur viraj okul kaza yon isik limsg".split(" "), ...VLIM.map(n => "l" + n), ..."left right slight_left slight_right sharp_left sharp_right straight uturn rb rb1 rb2 rb3 rb4 rbx onr onl offr offl forkr forkl merge arrsoon then ready arrived soundon avgstart avgend prov".split(" ")];
+const VKEYS = [...VDIST.map(d => "i" + d), ...VDIST.map(d => "s" + d), ..."radar seyyar edsRed avgA avgB polis isikU yaya kasis kasisvar radarvar polisvar seyyarvar cukur viraj okul kaza kazab yon isik limsg dikkat kasis2 kasis3 kasis4 kasis5 tunel tunelradar soundoff".split(" "), ...VGAP.map(g => "a" + g), ...VLIM.map(n => "l" + n), ..."left right slight_left slight_right sharp_left sharp_right straight uturn rb rb1 rb2 rb3 rb4 rbx onr onl offr offl forkr forkl merge arrsoon then ready arrived soundon avgstart avgend prov".split(" ")];
 const vbuf = {}; let vloading = null, vqueue = Promise.resolve(), vEnd = 0;
 function loadVoice() {
   if (vloading) return vloading;
@@ -715,7 +839,7 @@ function loadVoice() {
 }
 const distKey = (pre, d) => pre + VDIST.reduce((a, b) => Math.abs(b - d) < Math.abs(a - d) ? b : a);
 const limKey = n => VLIM.includes(+n) ? "l" + n : null;
-const ITEMK = { radar: "radar", osmcam: "radar", seyyar: "seyyar", edsRed: "edsRed", avgA: "avgA", avgB: "avgB", polis: "polis", isikU: "isikU", yaya: "yaya", kasis: "kasis", osmbump: "kasis", cukur: "cukur", viraj: "viraj", okul: "okul", kaza: "kaza", yon: "yon", isik: "isik", limsg: "limsg", hizsin: "limsg" };
+const ITEMK = { radar: "radar", osmcam: "radar", seyyar: "seyyar", edsRed: "edsRed", avgA: "avgA", avgB: "avgB", polis: "polis", isikU: "isikU", yaya: "yaya", kasis: "kasis", osmbump: "kasis", cukur: "cukur", viraj: "viraj", okul: "okul", kaza: "kaza", kazab: "kazab", yon: "yon", isik: "isik", limsg: "limsg", hizsin: "limsg" };
 function stepKey(st) {
   const m = st.mod || "", L = /left/.test(m);
   switch (st.type) {
@@ -730,11 +854,13 @@ function stepKey(st) {
   return { left: "left", right: "right", "slight left": "slight_left", "slight right": "slight_right", "sharp left": "sharp_left", "sharp right": "sharp_right", uturn: "uturn" }[m] || "straight";
 }
 // keys: kayıtlı parçalar; text: telefonun sesiyle okunacak tam cümle (kayıtlı ses kapalıysa ya da parça eksikse)
-function speak(keys, text, force) {
+// alt: kayıt eksikse onun yerine çalınacak kayıtlı parçalar (telefonun sesine geçmeden önce)
+function speak(keys, text, force, alt) {
   if (!set.sound && !force) return;
   keys = keys.filter(Boolean);
   if (set.vmode !== "rec" || !keys.length) { say(text, force); return; }
   vqueue = vqueue.then(() => loadVoice()).then(() => {
+    if (keys.some(k => !vbuf[k]) && alt && alt.every(k => vbuf[k])) keys = alt;
     if (keys.some(k => !vbuf[k])) { say(text, force); return; }
     // iPhone sessiz moddayken Web Audio susar; "playback" oturumu sessiz modda da çalar
     try { if (navigator.audioSession && navigator.audioSession.type !== "playback") navigator.audioSession.type = "playback"; } catch (e) { }
@@ -794,8 +920,9 @@ function onFix(f) {
   if (follow) followTo(v);
   drawOsm();
 
-  corridor(v); provCheck(v);
-  const items = aheadList(v);
+  corridor(v); provCheck(v); tunnelCheck(v, R);
+  // sınır değişmiyorsa (82'deyken yine 82) hız sınırı levhası ne gösterilir ne söylenir
+  const items = aheadList(v).filter(i => !(/^(limsg|hizsin)$/.test(i.c.t) && R && i.c.lim != null && +i.c.lim === +R.lim));
   renderHud(v, R, items);
   speakFor(items, v, R && !R.est ? R.lim : null);
   renderAvg();
@@ -1103,15 +1230,55 @@ function buildNav(rt, dest) {
   const lnAhead = L.polyline(coords, { color: "#3d8bf2", weight: 6, opacity: .95, interactive: false }).addTo(lyRoute);
   L.marker(dest, { icon: pinIcon(flagIc), keyboard: false }).addTo(lyRoute).bindPopup(() => { const el = document.createElement("div"); el.innerHTML = "<b>Hedef</b>"; const b = document.createElement("button"); b.textContent = "Rotayı bitir"; b.onclick = () => { map.closePopup(); endNav(); }; el.appendChild(b); return el; });
   nav.ln = { lnPass, lnCase, lnAhead };
+  // Ana yol düz devam ediyorsa "çataldan sola/sağa" yerine düz devam sayılır (rota o noktada neredeyse hiç dönmüyorsa)
+  for (const st of steps) {
+    if (!(st.type === "fork" || ((st.type === "continue" || st.type === "new name") && /slight/.test(st.mod || "")))) continue;
+    if (Math.abs(routeTurn(st.s)) < 12) { st.type = "continue"; st.mod = "straight"; }
+  }
+  drawTurnArrows();
   $("navRow").hidden = false; $("simRoute").hidden = false; setNavMode(true);
   drawUser(); drawOsm(true);
   if (posView) navUpdate(posView);
 }
+// Rotanın s noktasındaki dönüş açısı (önceki 35 m ile sonraki 35 m'nin yönleri arasındaki fark)
+function routeTurn(s) {
+  const a = routePt(Math.max(0, s - 35)), b = routePt(s), c = routePt(Math.min(nav.total, s + 35));
+  if (dist(a.lat, a.lon, b.lat, b.lon) < 5 || dist(b.lat, b.lon, c.lat, c.lon) < 5) return 0;
+  return adiff(brg(a.lat, a.lon, b.lat, b.lon), brg(b.lat, b.lon, c.lat, c.lon));
+}
+// Rotanın s0–s1 arası (çizgi olarak)
+function routeSlice(s0, s1) {
+  const out = [routePt(s0)].map(p => [p.lat, p.lon]);
+  for (let i = segAt(s0) + 1; i < nav.coords.length && nav.cum[i] < s1; i++) out.push(nav.coords[i]);
+  const e = routePt(s1); out.push([e.lat, e.lon]);
+  return out;
+}
+/* Dönüş noktalarında rota çizgisinin üstünde beyaz ok (düz devam edilen yerlerde yok).
+   Ok, dönüşten ~30 m önce başlar, dönüşten sonra ~25 m (döner kavşakta çıkışa kadar) gider. */
+const lyArrows = L.layerGroup();
+function drawTurnArrows() {
+  lyArrows.clearLayers(); if (!nav) return;
+  nav.steps.forEach((st, i) => {
+    if (silentStep(st) || st.type === "arrive" || st.type === "depart" || st.mod === "straight") return;
+    const nx = nav.steps[i + 1], rb = /roundabout|rotary/.test(st.type) && !/exit/.test(st.type);
+    let s1 = st.s + 25; if (rb && nx && nx.s - st.s < 150) s1 = nx.s + 15;
+    const s0 = Math.max(0, st.s - 30); s1 = Math.min(nav.total, s1); if (s1 - s0 < 20) return;
+    const pts = routeSlice(s0, s1), n = pts.length, a = pts[n - 2], b = pts[n - 1];
+    L.polyline(pts, { color: "#0b3d7a", weight: 11, opacity: .9, lineCap: "butt", interactive: false }).addTo(lyArrows);
+    L.polyline(pts, { color: "#fff", weight: 6, opacity: 1, lineCap: "butt", interactive: false }).addTo(lyArrows);
+    const h = brg(a[0], a[1], b[0], b[1]);
+    L.marker(b, { interactive: false, keyboard: false, icon: L.divIcon({ className: "tarrow", iconSize: [26, 26], iconAnchor: [13, 13], html: `<svg viewBox="-13 -13 26 26" style="transform:rotate(${h}deg)"><path d="M0-11 10 5H-10z" fill="#fff" stroke="#0b3d7a" stroke-width="2.2" stroke-linejoin="round"/></svg>` }) }).addTo(lyArrows);
+  });
+  arrowsZoom();
+}
+// uzaktan bakınca kalabalık etmesin: yalnız yakın görünümde
+function arrowsZoom() { const on = nav && map.getZoom() >= 15; if (on && !map.hasLayer(lyArrows)) lyArrows.addTo(map); else if (!on && map.hasLayer(lyArrows)) map.removeLayer(lyArrows); }
+map.on("zoomend", arrowsZoom);
 const navKm = m => m < 1000 ? `${Math.round(m / 10) * 10} metre` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0).replace(".", ",")} kilometre`;
 const navMin = s => s < 3600 ? `${Math.max(1, Math.round(s / 60))} dakika` : `${Math.floor(s / 3600)} saat ${Math.round(s % 3600 / 60)} dakika`;
 function endNav(silent) {
   if (simRun) stopSim(true);
-  nav = null; lyRoute.clearLayers(); store.set("dest", null); drawUser(); drawOsm(true);
+  nav = null; lyRoute.clearLayers(); lyArrows.clearLayers(); arrowsZoom(); store.set("dest", null); drawUser(); drawOsm(true);
   $("navRow").hidden = true; $("simRoute").hidden = true; setNavMode(false);
   for (const k of [...spoken.keys()]) if (k.startsWith("nav:")) spoken.delete(k);
   if (!silent) toast("Rota bitirildi.");
@@ -1171,14 +1338,19 @@ function navUpdate(f) {
   }
   nav.next = st;
   const left = nav.dur * rem / nav.total, eta = new Date(Date.now() + left * 1000);
-  nav.eta = $("navTxt").textContent = `${fmtD(rem)} · ${navMin(left).replace(" dakika", " dk").replace(" saat ", " sa ")} · varış ${eta.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}`;
+  const hm = eta.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }), mins = Math.max(1, Math.round(left / 60));
+  nav.eta = $("navTxt").textContent = `${fmtD(rem)} · ${navMin(left).replace(" dakika", " dk").replace(" saat ", " sa ")} · varış ${hm}`;
+  // alt çubuk: kalan süre büyük, altında kalan yol ve varış saati, üstünde ilerleme çubuğu
+  $("navMin").textContent = mins < 60 ? mins + " dk" : Math.floor(mins / 60) + " sa " + String(mins % 60).padStart(2, "0") + " dk";
+  $("navSub").textContent = `${fmtD(rem)} · ${hm}`;
+  $("navProg").style.width = Math.min(100, Math.max(0, nav.s / nav.total * 100)).toFixed(1) + "%";
 }
 function navCard() {
   if (!nav) return "";
   if (nav.offN > 0 && nav.off > 45) return `<div class="card man"><div class="man-ic">${IC.kaza}</div><div><div class="man-d">Rota dışı</div><div class="man-t">${navBusy ? "Yeni rota hesaplanıyor…" : "Rotaya dönülüyor…"}</div></div></div>`;
   const st = nav.next; if (!st) return "";
   const d = st.s - nav.s, road = st.type === "arrive" ? "" : (st.ref && st.name ? st.ref + " · " + st.name : st.name || st.ref);
-  return `<div class="card man"><div class="man-ic">${stepIcon(st)}</div><div><div class="man-d">${fmtW(d)}</div><div class="man-t">${esc(st.type === "arrive" ? "Hedefe varış" : stepText(st))}${road ? `<small>${esc(road)}</small>` : ""}</div>${(() => { const u = st.type !== "arrive" && userSignFor(st); return u ? `<div class="tsign usr">${signSvg(u.sign)}</div>` : dstSign(st); })()}${nav.eta ? `<div class="man-eta">${esc(nav.eta)}</div>` : ""}</div></div>`;
+  return `<div class="card man"><div class="man-ic">${stepIcon(st)}</div><div><div class="man-d">${fmtW(d)}</div><div class="man-t">${esc(st.type === "arrive" ? "Hedefe varış" : stepText(st))}${road ? `<small>${esc(road)}</small>` : ""}</div>${(() => { const u = st.type !== "arrive" && userSignFor(st); return u ? `<div class="tsign usr">${signSvg(u.sign)}</div>` : dstSign(st); })()}</div></div>`;
 }
 // Varınca üstte "Varış yerine ulaştınız" kartı; Tamam'a basılmazsa 15 sn sonra kendiliğinden kapanır
 let arriveT = null;
@@ -1265,15 +1437,15 @@ $("fabCenter").onclick = () => setFollow(true);
 function routeAhead(f) {
   const list = [], s0 = nav.s, i0 = nav.idx;
   for (const c of candidates()) {
-    const ty = T[c.t]; if (Math.abs(c.lat - f.lat) > 0.012 || Math.abs(c.lon - f.lon) > 0.016) continue;
-    if (dist(f.lat, f.lon, c.lat, c.lon) > ty.range + 50) continue;
-    const p = projRoute(c.lat, c.lon, i0, segAt(s0 + ty.range) + 2);
+    const ty = T[c.t], rg = ty.range + (groupKind(c) ? GROUP_EXT : 0); if (Math.abs(c.lat - f.lat) > 0.02 || Math.abs(c.lon - f.lon) > 0.025) continue;
+    if (dist(f.lat, f.lon, c.lat, c.lon) > rg + 50) continue;
+    const p = projRoute(c.lat, c.lon, i0, segAt(s0 + rg) + 2);
     if (!p || p.d > (c.p ? ROUTE_TOL_USER : ROUTE_TOL_OSM)) continue;
-    const d = p.s - s0; if (d < -5 || d > ty.range) continue;
+    const d = p.s - s0; if (d < -5 || d > rg) continue;
     if (c.dir != null && Math.abs(adiff(p.bb, c.dir)) > 65) continue;
     list.push({ c, d: Math.max(0, d), ty });
   }
-  return list.sort((a, b) => a.d - b.d);
+  return groupItems(list.sort((a, b) => a.d - b.d));
 }
 function openAct(ll) {
   actLL = ll; $("actGo").textContent = nav ? "Yeni hedef: buraya git" : "Buraya git"; $("sAct").hidden = false;
@@ -1301,7 +1473,10 @@ function startGps() {
   watchId = navigator.geolocation.watchPosition(p => {
     gpsErr = ""; gpsAcc = p.coords.accuracy; if (simRun) return;
     const c = p.coords;
-    onFix({ lat: c.latitude, lon: c.longitude, spd: c.speed != null && !isNaN(c.speed) ? c.speed : null, hdg: c.heading != null && !isNaN(c.heading) && (c.speed || 0) > 1 ? c.heading : null, acc: c.accuracy, ts: p.timestamp || Date.now() });
+    if (dr && c.accuracy > 40) return; // tünelde gelen bozuk konumlar yok sayılır, tahmin sürer
+    lastReal = Date.now(); dr = null;
+    const fx = { lat: c.latitude, lon: c.longitude, spd: c.speed != null && !isNaN(c.speed) ? c.speed : null, hdg: c.heading != null && !isNaN(c.heading) && (c.speed || 0) > 1 ? c.heading : null, acc: c.accuracy, ts: p.timestamp || Date.now() };
+    onFix(fx); lastRealFix = fx;
     renderStatus();
   }, e => { gpsErr = e.code === 1 ? "Konum izni verilmedi. Tarayıcı ayarlarından bu siteye konum izni ver." : "Konum alınamıyor: " + e.message; renderStatus(); },
   { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
@@ -1315,8 +1490,24 @@ function renderStatus() {
   if (osmState) { t = t ? t + " · " + osmState : osmState; bad = bad || osmBad; }
   s.textContent = t; s.classList.toggle("bad", bad);
 }
+// iPhone'da (özellikle ana ekran uygulamasında, iOS 18.4 öncesi) wake lock kabul edilip çalışmayabiliyor.
+// Yedek: sessiz, görünmez, döngüde oynayan çok küçük bir video ekranı açık tutar.
+let awakeVid = null;
+function awakeVideo() {
+  try {
+    if (!awakeVid) {
+      awakeVid = document.createElement("video");
+      Object.assign(awakeVid, { muted: true, loop: true, playsInline: true, src: "nosleep.mp4" });
+      awakeVid.setAttribute("muted", ""); awakeVid.setAttribute("playsinline", ""); awakeVid.setAttribute("aria-hidden", "true");
+      Object.assign(awakeVid.style, { position: "fixed", left: "0", top: "0", width: "2px", height: "2px", opacity: "0.01", pointerEvents: "none", zIndex: "-1" });
+      document.body.appendChild(awakeVid);
+    }
+    if (awakeVid.paused) awakeVid.play().catch(() => { });
+  } catch (e) { }
+}
+setInterval(() => { if (!document.hidden && awakeVid) { awakeVideo(); keepAwake(); } }, 15000);
 async function keepAwake() { try { if ("wakeLock" in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; }); } } catch (e) { } }
-document.addEventListener("visibilitychange", () => { if (!document.hidden && watchId != null) keepAwake(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && watchId != null) { keepAwake(); if (awakeVid) awakeVideo(); } });
 
 /* ---------- test sürüşü ---------- */
 let simDraw = null;
@@ -1568,8 +1759,9 @@ $("addPick").onclick = () => { setAddPop(false); pickPlace(); };
 $("bAdd").onclick = () => setAddPop($("addPop").hidden);
 $("mList").onclick = () => { $("sMenu").hidden = true; openList(); };
 $("bMenu").onclick = openMenu;
-function setSound(v) { set.sound = v; saveSet(); $("bSound").setAttribute("aria-pressed", v); }
-$("bSound").onclick = () => { unlockAudio(); setSound(!set.sound); if (set.sound) { loadVoice(); speak(["soundon"], "Sesli uyarılar açık."); } };
+function setSound(v) { set.sound = v; saveSet(); $("bSound").setAttribute("aria-pressed", v); $("fabSound").setAttribute("aria-pressed", v); }
+$("fabSound").onclick = () => $("bSound").onclick();
+$("bSound").onclick = () => { unlockAudio(); setSound(!set.sound); loadVoice(); if (set.sound) speak(["soundon"], "Sesli uyarılar açık."); else speak(["soundoff"], "Sesli uyarılar kapalı.", true); };
 setSound(set.sound);
 
 /* ---------- bildirim ---------- */
@@ -1595,12 +1787,12 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.43"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.44"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
 renderStatus();
-addEventListener("pointerdown", () => { unlockAudio(); keepAwake(); }, { once: true, capture: true });
+addEventListener("pointerdown", () => { unlockAudio(); keepAwake(); awakeVideo(); }, { once: true, capture: true });
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").then(r => r.update()).catch(() => { });
   // yeni sürüm devreye girince sayfayı bir kez yenile (eski sürüm takılı kalmasın)
