@@ -46,6 +46,8 @@ const IC = {
 // Ortalama hız tespiti levhası: iki kamera ve ortada senin aracının sınırı. Sonu: kırmızı çizik.
 const lvCam = (x, y) => `<g transform="translate(${x} ${y})"><rect width="9" height="9" rx="1.5" fill="#fff"/><rect x="1.6" y="2.6" width="4.6" height="3.6" rx=".8" fill="#111"/><path d="M6.2 3.6l2-1v3.8l-2-1z" fill="#111"/></g>`;
 const limCirc = (cy, r, lim) => { const n = String(lim); return `<circle cx="20" cy="${cy}" r="${r}" fill="#fff" stroke="#d92d2f" stroke-width="${(r * 0.27).toFixed(1)}"/><text x="20" y="${cy + r * (n.length > 2 ? 0.33 : 0.38)}" font-size="${r * (n.length > 2 ? 0.92 : 1.12)}" font-weight="700" font-family="Arial,Helvetica,sans-serif" text-anchor="middle" fill="#111">${n}</text>`; };
+// Hız sınırı levhası: kırmızı çerçeveli beyaz yuvarlak
+const limIcon = lim => `<svg viewBox="0 0 40 40">${limCirc(20, 17, lim)}</svg>`;
 // Sabit radar levhası: iki kamera, ortada senin aracının sınırı (sınır yoksa EDS levhası)
 const radarIcon = lim => lim ? blueSq(lvCam(3.5, 4) + lvCam(27.5, 4) + limCirc(23.5, 12, lim)) : IC.radar;
 function avgIcon(lim, end) {
@@ -109,7 +111,8 @@ const BT = {
 const OSMT = {
   osmcam: { ad: "Radar (OSM)", ses: "radar", ic: IC.osmRadar, range: 900, say: [600, 250], hot: 400, cam: 1 },
   osmbump: { ad: "Kasis (OSM)", ses: "kasis", ic: IC.kasis, range: 200, say: [150], hot: 120 },
-  isik: { ad: "Trafik ışığı", ic: IC.isik, range: 200, say: [], hot: 150 }
+  isik: { ad: "Trafik ışığı", ic: IC.isik, range: 200, say: [], hot: 150 },
+  limsg: { ad: "Hız sınırı", ses: "hız sınırı", ic: IC.kaza, range: 200, say: [], hot: 120 }
 };
 // hız aşımı payı: 82 ve altı sınırlarda +5, üstünde +10
 const tolFor = lim => lim <= 82 ? 5 : 10;
@@ -143,13 +146,14 @@ function icOf(c) {
   const ty = T[c.t]; if (!ty) return IC.kaza;
   if ((c.t === "avgA" || c.t === "avgB") && !ty.custom) return avgIcon(limOf(c), c.t === "avgB");
   if ((c.t === "radar" || c.t === "seyyar") && !ty.custom && c.lim) return radarIcon(c.lim);
+  if (c.t === "limsg") return limIcon(c.lim);
   const sg = c.sign || (c.p && c.p.sign); if (c.t === "yon" && !ty.custom && sg) return signMini(sg);
   return ty.ic;
 }
 const userTypes = () => Object.keys(BT).concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
 
 /* ---------- durum ---------- */
-const DEF_SET = { theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, prov: true, sound: false, simV: 50, up: "hdg", tilt: false };
+const DEF_SET = { limsg: true, theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, prov: true, sound: false, simV: 50, up: "hdg", tilt: false };
 let set = Object.assign({}, DEF_SET, store.get("set", {}));
 // Eğik görünüm iPhone'da haritayla rota çizgisini kaydırıyor ve altta siyah boşluk bırakıyordu: bir kereliğine kapatılır
 if (!store.get("tiltOff1", false)) { set.tilt = false; store.set("set", set); store.set("tiltOff1", true); }
@@ -413,6 +417,7 @@ let nodeWays = new Map();
 function buildGrid() {
   grid = new Map(); nodeWays = new Map(); curMatch = null; pend = 0;
   ways.forEach((w, wi) => { for (const id of w.n) { let a = nodeWays.get(id); if (!a) nodeWays.set(id, a = []); a.push(wi); } });
+  try { buildLimSigns(); } catch (e) { limSigns = []; }
   ways.forEach((w, wi) => {
     for (let j = 0; j < w.g.length - 1; j++) {
       const a = w.g[j], b = w.g[j + 1];
@@ -421,6 +426,46 @@ function buildGrid() {
       for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) { const k = gx + ":" + gy; let c = grid.get(k); if (!c) grid.set(k, c = []); c.push(wi, j); }
     }
   });
+}
+/* ---------- hız sınırının değiştiği yerler ----------
+   Aynı yolun devamı olan iki OSM parçasının (ortak uç düğüm, neredeyse düz devam) etiketli sınırları farklıysa,
+   yeni parçaya girişten ~15 m sonra o yöne bakan bir sınır levhası koyar. Yalnız etiketli (tahmin olmayan) sınırlar. */
+let limSigns = [];
+function wayLim(w, dir) { const t = w.t; return parseMax(t["maxspeed:" + (dir > 0 ? "forward" : "backward")]) ?? parseMax(t.maxspeed); }
+function canGo(w, dir) { const t = w.t, ow = t.oneway === "yes" || t.oneway === "1" || t.junction === "roundabout" || t.highway === "motorway"; return dir > 0 ? t.oneway !== "-1" : !ow; }
+function alongFrom(g, k, step, m) { // g[k]'den step yönünde m metre ilerideki nokta
+  let i = k, left = m;
+  while (i + step >= 0 && i + step < g.length) {
+    const a = g[i], b = g[i + step], d = dist(a[0], a[1], b[0], b[1]);
+    if (d >= left) { const r = left / (d || 1); return [a[0] + (b[0] - a[0]) * r, a[1] + (b[1] - a[1]) * r]; }
+    left -= d; i += step;
+  }
+  return null;
+}
+function buildLimSigns() {
+  const out = [], seen = new Set();
+  for (const [nid, list] of nodeWays) {
+    if (list.length < 2 || list.length > 4) continue;
+    for (const ai of list) for (const bi of list) {
+      if (ai === bi) continue;
+      const A = ways[ai], B = ways[bi];
+      if (!A.t.highway || !B.t.highway) continue;
+      const ia = A.n.indexOf(nid), ib = B.n.indexOf(nid);
+      // A düğüme ucundan varıyor, B düğümden ucundan çıkıyor
+      const aDir = ia === A.n.length - 1 ? 1 : ia === 0 ? -1 : 0, bDir = ib === 0 ? 1 : ib === B.n.length - 1 ? -1 : 0;
+      if (!aDir || !bDir || !canGo(A, aDir) || !canGo(B, bDir)) continue;
+      if (A.g.length < 2 || B.g.length < 2) continue;
+      const la = wayLim(A, aDir), lb = wayLim(B, bDir);
+      if (la == null || lb == null || la === lb) continue;
+      const pa = A.g[ia - aDir], pn = A.g[ia], pb = B.g[ib + bDir];
+      const inB = brg(pa[0], pa[1], pn[0], pn[1]), outB = brg(pn[0], pn[1], pb[0], pb[1]);
+      if (Math.abs(adiff(inB, outB)) > 35) continue; // düz devam değil: kavşaktan dönüş
+      const sp = alongFrom(B.g, ib, bDir, 15); if (!sp) continue;
+      const key = bi + ":" + bDir; if (seen.has(key)) continue; seen.add(key);
+      out.push({ key: "L" + B.id + (bDir > 0 ? "f" : "b"), lat: +sp[0].toFixed(6), lon: +sp[1].toFixed(6), lim: lb, dir: Math.round(outB) });
+    }
+  }
+  limSigns = out;
 }
 function setOsmState(t, bad) { osmState = t; osmBad = !!bad; renderStatus(); }
 let osmBad = false;
@@ -495,6 +540,7 @@ function candidates() {
     else if (kind === "S" && set.sig) out.push({ key: "o" + n[0], t: "isik", lat: n[1], lon: n[2], dir: n[5] });
     else if (kind === "B" && set.bump) out.push({ key: "o" + n[0], t: "osmbump", lat: n[1], lon: n[2] });
   }
+  if (set.limsg) for (const l of limSigns) out.push({ key: l.key, t: "limsg", lat: l.lat, lon: l.lon, lim: l.lim, dir: l.dir });
   return out;
 }
 function aheadList(f) {
@@ -823,13 +869,13 @@ function renderHud(f, R, items) {
     top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
   } else if (bg) {
     const sub = [bg.c.note || "", bg.c.t === "osmcam" ? "OpenStreetMap" : "", bg.c.t === "avgA" && bg.c.lim ? "Sınır " + bg.c.lim : ""].filter(Boolean).join(" · ");
-    html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${icOf(bg.c)}</div>${bg.c.lim && !/^(avg|radar$|seyyar$)/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtW(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
+    html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${icOf(bg.c)}</div>${bg.c.lim && !/^(avg|radar$|seyyar$|limsg$)/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtW(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
     top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
   } else top = top.slice(0, nav ? 2 : 3);
   if (!nav) top = [];
   html += top.map((it, i) => { if (it.small) i = 1;
     const hot = it.ty.hot && it.d < it.ty.hot;
-    const sub = [it.c.lim ? `Sınır ${it.c.lim}` : "", it.c.note || "", it.c.t === "osmcam" ? "OpenStreetMap" : "", ""].filter(Boolean).join(" · ");
+    const sub = [it.c.lim && it.c.t !== "limsg" ? `Sınır ${it.c.lim}` : "", it.c.note || "", it.c.t === "osmcam" ? "OpenStreetMap" : "", ""].filter(Boolean).join(" · ");
     return `<div class="card nx${i ? " sm" : ""}${hot ? " hot" : ""}${it.ty.cam ? " cam" : ""}"><div class="ic">${icOf(it.c)}</div><div><b>${esc(it.ty.ad)}</b>${sub && !i ? `<small>${esc(sub)}</small>` : ""}</div><div class="d">${fmtW(it.d)}</div></div>`;
   }).join("");
   if (set.lanes && R && R.tl) html += `<div class="card lanes" aria-label="Şeritler">${R.tl.split("|").slice(0, 7).map(t => `<div class="lane">${arrow(t)}</div>`).join("")}</div>`;
@@ -870,6 +916,17 @@ function drawOsm(force) {
       const mk = L.marker([o[1], o[2]], { icon: pinIcon(ic, "osm"), keyboard: false }).addTo(lyOsm);
       mk.bindPopup(() => { const el = document.createElement("div"); el.innerHTML = `<b>${k === "K" ? "Radar" : k === "S" ? "Trafik ışığı" : "Kasis"} (OpenStreetMap)</b>${o[4] ? `<div>Sınır ${o[4]}</div>` : ""}<small>Bu nokta OSM'den geliyor; düzenlemek için kendi uyarını ekleyebilirsin.</small>`; return el; });
       osmMk.set(o[0], mk);
+    }
+  }
+  if (set.limsg && map.getZoom() >= 15) {
+    const b = map.getBounds().pad(0.2);
+    for (const l of limSigns) {
+      if (!b.contains([l.lat, l.lon])) continue;
+      if (nav && !onRoute(l.lat, l.lon, l.dir, ROUTE_TOL_OSM)) continue;
+      want.add(l.key); if (osmMk.has(l.key)) continue;
+      const mk = L.marker([l.lat, l.lon], { icon: pinIcon(limIcon(l.lim), "osm"), keyboard: false }).addTo(lyOsm);
+      mk.bindPopup(() => { const el = document.createElement("div"); el.innerHTML = `<b>Hız sınırı ${l.lim}</b><small>Yolun OSM'deki sınırı burada değişiyor (bu yönde).</small>`; return el; });
+      osmMk.set(l.key, mk);
     }
   }
   for (const [id, mk] of osmMk) if (!want.has(id)) { lyOsm.removeLayer(mk); osmMk.delete(id); }
@@ -1185,7 +1242,7 @@ function openMenu() {
   for (const b of $("segTheme").children) b.setAttribute("aria-pressed", b.dataset.v === set.theme);
   for (const b of $("segSim").children) b.setAttribute("aria-pressed", +b.dataset.v === set.simV);
   for (const b of $("segUp").children) b.setAttribute("aria-pressed", b.dataset.v === set.up);
-  $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oBump").checked = set.bump; $("oLanes").checked = set.lanes; $("oProv").checked = set.prov;
+  $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oBump").checked = set.bump; $("oLimsg").checked = set.limsg; $("oLanes").checked = set.lanes; $("oProv").checked = set.prov;
   if (!$("osmInfo").textContent) $("osmInfo").textContent = osmNodes.length ? `Kayıtlı OSM noktası: ${osmNodes.length}. Yol verisi konum gelince indirilir.` : "OSM verisi konum gelince indirilir.";
   $("sMenu").hidden = false;
 }
@@ -1194,7 +1251,7 @@ $("segSim").onclick = e => { const b = e.target.closest("button"); if (!b) retur
 $("segUp").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.up = b.dataset.v; saveSet(); applyUp(); if (follow && posView) followTo(posView); openMenu(); };
 
 $("oProv").onchange = e => { set.prov = e.target.checked; saveSet(); };
-for (const [id, k] of [["oOsm", "osm"], ["oSig", "sig"], ["oBump", "bump"], ["oLanes", "lanes"]]) $(id).onchange = e => { set[k] = e.target.checked; saveSet(); lyOsm.clearLayers(); osmMk.clear(); drawOsm(true); };
+for (const [id, k] of [["oOsm", "osm"], ["oSig", "sig"], ["oBump", "bump"], ["oLanes", "lanes"], ["oLimsg", "limsg"]]) $(id).onchange = e => { set[k] = e.target.checked; saveSet(); lyOsm.clearLayers(); osmMk.clear(); drawOsm(true); };
 $("simGo").onclick = () => { $("sMenu").hidden = true; beginSimDraw(); };
 $("simStop").onclick = () => { $("sMenu").hidden = true; stopSim(); };
 $("osmReload").onclick = () => { const c = pos ? [pos.lat, pos.lon] : [map.getCenter().lat, map.getCenter().lng]; loadArea(c[0], c[1], true); $("sMenu").hidden = true; };
@@ -1359,7 +1416,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.29"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.30"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
