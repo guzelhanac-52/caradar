@@ -11,7 +11,7 @@
 }
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--fg);font:15px/1.4 var(--f-ui);overflow:hidden;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+body{background:#121c22;color:var(--fg);font:15px/1.4 var(--f-ui);overflow:hidden;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 [hidden]{display:none!important}
@@ -67,8 +67,11 @@ body.night #map{background:#1b1f22}
 #banner b{font-family:var(--f-num);font-size:1.3em}
 
 /* Alt çubuk */
-#dock{position:fixed;left:0;right:0;bottom:calc(0px - var(--gap,0px));z-index:600;padding:8px max(10px,var(--sr)) calc(var(--sb) + 10px) max(10px,var(--sl));pointer-events:none}
-.dock-in{pointer-events:auto;max-width:720px;margin:0 auto;padding:8px;display:grid;gap:8px}
+#dock{position:fixed;left:0;right:0;bottom:0;z-index:600;padding:0;pointer-events:none}
+.dock-in{pointer-events:auto;position:relative;margin:0;padding:8px max(8px,var(--sr)) calc(var(--sb) + 6px) max(8px,var(--sl));display:grid;gap:8px;background:#121c22;border:0;border-top:1px solid var(--line);border-radius:16px 16px 0 0;box-shadow:0 -6px 20px rgba(0,0,0,.35)}
+.dock-in::after{content:"";position:absolute;left:0;right:0;top:100%;height:200px;background:#121c22}
+.dock-in>.road{display:none}
+.dock-in>.status:not(.bad){display:none}
 .road{display:flex;align-items:center;gap:8px;padding:0 4px;font-weight:600;font-size:15px}
 .road span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .road small{color:var(--muted);font-weight:500;font-size:12px;white-space:nowrap}
@@ -210,7 +213,11 @@ hr{border:0;border-top:1px solid var(--line);margin:2px 0}
 .fab .i{width:22px;height:22px}
 body.navmode .dock-in>.navrow,body.navmode .dock-in>.road,body.navmode .dock-in>.status,body.navmode .dock-in>.bar{display:none}
 body.navmode .dock-in:not(.popopen){display:none}
-body.navmode #dock{padding-bottom:calc(var(--sb) + 76px)}
+body.navmode #dock{padding:0 max(10px,var(--sr)) calc(var(--sb) + 76px) max(10px,var(--sl))}
+body.navmode .dock-in{border-radius:14px;border:1px solid var(--line);padding:8px;max-width:720px;margin:0 auto}
+body.navmode .dock-in::after{display:none}
+#fabCenter{position:fixed;right:max(12px,var(--sr));bottom:calc(var(--dock-h,80px) + 12px);z-index:650}
+body.navmode #fabCenter{bottom:calc(var(--sb) + 76px)}
 .man-eta{grid-column:1/-1;margin-top:4px;font-size:13px;color:#cfe3ff;font-variant-numeric:tabular-nums}
 .fab[hidden]{display:none}
 

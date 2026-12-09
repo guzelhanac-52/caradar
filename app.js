@@ -765,7 +765,7 @@ map.on("dragstart", () => { if (!pickCb && !simDraw) setFollow(false); });
 let userZoomAt = 0;
 { const el = map.getContainer(); el.addEventListener("wheel", () => userZoomAt = Date.now(), { passive: true }); el.addEventListener("dblclick", () => userZoomAt = Date.now()); el.addEventListener("touchstart", e => { if (e.touches.length > 1) userZoomAt = Date.now(); }, { passive: true }); }
 map.on("zoomend", () => { if (follow && Date.now() - userZoomAt < 2000) manualZoom = map.getZoom(); });
-function setFollow(v) { if (!v) camEnd(); follow = v; $("bFollow").setAttribute("aria-pressed", v); $("fabCenter").hidden = v; if (v) { manualZoom = null; if (pos) followTo(pos); } }
+function setFollow(v) { if (!v) camEnd(); follow = v; $("fabCenter").hidden = v; if (v) { manualZoom = null; if (pos) followTo(pos); } }
 
 /* ---------- HUD ---------- */
 function renderHud(f, R, items) {
@@ -788,7 +788,7 @@ function renderHud(f, R, items) {
   let top = items.filter(i => i.c.t !== "isik" || i.d < 200);
   // yaklaşılan ilk tabela/uyarı büyür
   let html = navCard() + provCard();
-  const bg = top[0] && top[0].ty.hot && top[0].d < top[0].ty.hot ? top[0] : null;
+  const bg = nav && top[0] && top[0].ty.hot && top[0].d < top[0].ty.hot ? top[0] : null;
   if (bg && bg.c.t === "yon" && bg.c.p && bg.c.p.sign && !bg.ty.custom) {
     html += `<div class="card bigsign"><div class="big-d">${fmtD(bg.d)}</div>${signSvg(bg.c.p.sign)}</div>`;
     top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
@@ -797,6 +797,7 @@ function renderHud(f, R, items) {
     html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${icOf(bg.c)}</div>${bg.c.lim && !/^(avg|radar$|seyyar$)/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtD(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
     top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
   } else top = top.slice(0, nav ? 2 : 3);
+  if (!nav) top = [];
   html += top.map((it, i) => { if (it.small) i = 1;
     const hot = it.ty.hot && it.d < it.ty.hot;
     const sub = [it.c.lim ? `Sınır ${it.c.lim}` : "", it.c.note || "", it.c.t === "osmcam" ? "OpenStreetMap" : "", ""].filter(Boolean).join(" · ");
@@ -1291,9 +1292,8 @@ $("addGrid").onclick = e => { const b = e.target.closest("button"); if (!b) retu
   if (t === "yon" && pos) { const q = posView || pos; openAdd({ lat: q.lat, lon: q.lon, t }); return; } // tabelanın yazısı girilsin
   if (pos) quickAdd(t); else pickPlace(t); };
 $("addPick").onclick = () => { setAddPop(false); pickPlace(); };
-$("bFollow").onclick = () => setFollow(true);
 $("bAdd").onclick = () => setAddPop($("addPop").hidden);
-$("bList").onclick = openList;
+$("mList").onclick = () => { $("sMenu").hidden = true; openList(); };
 $("bMenu").onclick = openMenu;
 function setSound(v) { set.sound = v; saveSet(); $("bSound").setAttribute("aria-pressed", v); }
 $("bSound").onclick = () => { unlockAudio(); setSound(!set.sound); if (set.sound) say("Sesli uyarılar açık."); };
@@ -1312,7 +1312,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.23"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.24"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 $("ver").textContent = VERSION;
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
 renderStatus();
