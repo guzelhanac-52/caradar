@@ -107,8 +107,8 @@ const BT = {
   hizsin: { ad: "Hız sınırı levhası", kisa: "Hız sınırı", ses: "hız sınırı", ic: limIcon("?"), range: 200, lim: true }
 };
 const OSMT = {
-  osmcam: { ad: "Radar (OSM)", ses: "radar", ic: IC.osmRadar, range: 900, say: [600, 250], hot: 400, cam: 1 },
-  osmbump: { ad: "Kasis (OSM)", ses: "kasis", ic: IC.kasis, range: 200, say: [150], hot: 120 },
+  osmcam: { ad: "Radar", ses: "radar", ic: IC.osmRadar, range: 900, say: [600, 250], hot: 400, cam: 1 },
+  osmbump: { ad: "Kasis", ses: "kasis", ic: IC.kasis, range: 200, say: [150], hot: 120 },
   isik: { ad: "Trafik ışığı", ic: IC.isik, range: 200, say: [], hot: 150 },
   limsg: { ad: "Hız sınırı", ses: "hız sınırı", ic: IC.kaza, range: 200, say: [120], hot: 120 }
 };
@@ -408,7 +408,7 @@ function ingest(j, lat, lon) {
   ways = nw; wayCenter = [lat, lon]; buildGrid();
   const cams = osmNodes.filter(n => n[3] === "K" && dist(lat, lon, n[1], n[2]) < 8000).length;
   setOsmState("");
-  $("osmInfo").textContent = `Çevrendeki OSM verisi: ${ways.length} yol parçası, 8 km içinde ${cams} radar. Son güncelleme ${new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}.`;
+  $("osmInfo").textContent = `Çevrendeki harita verisi: ${ways.length} yol parçası, 8 km içinde ${cams} radar. Son güncelleme ${new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}.`;
   drawOsm(true);
 }
 let nodeWays = new Map();
@@ -953,20 +953,18 @@ function renderHud(f, R, items) {
   const usg = nav && nav.next && nav.next._us; if (usg) top = top.filter(i => !(i.c.p && i.c.p.id === usg.id)); // dönüş kartında zaten gösteriliyor
   // yaklaşılan ilk tabela/uyarı büyür
   let html = nc + provCard();
+  // Uyarılar: üstte tabela, altında adı, onun altında mesafe; kutu/çerçeve yok. Yaklaşılan ilki büyük.
+  const wName = it => esc((it.ty.kisa || it.ty.ad).replace(/ \(OSM\)$/, ""));
   const bg = top[0] && top[0].ty.hot && top[0].d < top[0].ty.hot ? top[0] : null;
+  let ws = "";
   if (bg && bg.c.t === "yon" && bg.c.p && bg.c.p.sign && !bg.ty.custom) {
-    html += `<div class="card bigsign"><div class="big-d">${fmtW(bg.d)}</div>${signSvg(bg.c.p.sign)}</div>`;
-    top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
+    ws += `<div class="card ws wbig wsg">${signSvg(bg.c.p.sign)}<div class="big-d">${fmtW(bg.d)}</div></div>`;
   } else if (bg) {
-    const sub = [bg.c.note || "", bg.c.t === "osmcam" ? "OpenStreetMap" : "", bg.c.t === "avgA" && bg.c.lim ? "Sınır " + bg.c.lim : ""].filter(Boolean).join(" · ");
-    html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${icOf(bg.c)}</div>${bg.c.lim && !/^(avg|radar$|seyyar$|limsg$|hizsin$)/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtW(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
-    top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
-  } else top = top.slice(0, nav ? 2 : 3);
-  html += top.map((it, i) => { if (it.small) i = 1;
-    const hot = it.ty.hot && it.d < it.ty.hot;
-    const sub = [it.c.lim && !/^(limsg|hizsin)$/.test(it.c.t) ? `Sınır ${it.c.lim}` : "", it.c.note || "", it.c.t === "osmcam" ? "OpenStreetMap" : "", ""].filter(Boolean).join(" · ");
-    return `<div class="card nx${i ? " sm" : ""}${hot ? " hot" : ""}${it.ty.cam ? " cam" : ""}"><div class="ic">${icOf(it.c)}</div><div><b>${esc(it.ty.ad)}</b>${sub && !i ? `<small>${esc(sub)}</small>` : ""}</div><div class="d">${fmtW(it.d)}</div></div>`;
-  }).join("");
+    ws += `<div class="card ws wbig"><div class="wic">${icOf(bg.c)}${bg.c.lim && !/^(avg|radar$|seyyar$|limsg$|hizsin$)/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}</div><b>${wName(bg)}</b><div class="big-d">${fmtW(bg.d)}</div></div>`;
+  }
+  top = bg ? top.slice(1, nav ? 2 : 3) : top.slice(0, nav ? 2 : 3);
+  ws += top.map(it => `<div class="card ws"><div class="wic">${icOf(it.c)}</div><b>${wName(it)}</b><div class="d">${fmtW(it.d)}</div></div>`).join("");
+  if (ws) html += `<div class="card wrow">${ws}</div>`;
   if (set.lanes && R && R.tl) html += `<div class="card lanes" aria-label="Şeritler">${R.tl.split("|").slice(0, 7).map(t => `<div class="lane">${arrow(t)}</div>`).join("")}</div>`;
   setHud(html);
 }
@@ -1003,7 +1001,7 @@ function drawOsm(force) {
       if (osmMk.has(o[0])) continue;
       const ic = k === "K" ? IC.radar : k === "S" ? IC.isik : IC.kasis;
       const mk = L.marker([o[1], o[2]], { icon: pinIcon(ic, "osm"), keyboard: false }).addTo(lyOsm);
-      mk.bindPopup(() => { const el = document.createElement("div"); el.innerHTML = `<b>${k === "K" ? "Radar" : k === "S" ? "Trafik ışığı" : "Kasis"} (OpenStreetMap)</b>${o[4] ? `<div>Sınır ${o[4]}</div>` : ""}<small>Bu nokta OSM'den geliyor; düzenlemek için kendi uyarını ekleyebilirsin.</small>`; return el; });
+      mk.bindPopup(() => { const el = document.createElement("div"); el.innerHTML = `<b>${k === "K" ? "Radar" : k === "S" ? "Trafik ışığı" : "Kasis"}</b>${o[4] ? `<div>Sınır ${o[4]}</div>` : ""}`; return el; });
       osmMk.set(o[0], mk);
     }
   }
@@ -1014,7 +1012,7 @@ function drawOsm(force) {
       if (nav && !onRoute(l.lat, l.lon, l.dir, ROUTE_TOL_OSM)) continue;
       want.add(l.key); if (osmMk.has(l.key)) continue;
       const mk = L.marker([l.lat, l.lon], { icon: pinIcon(limIcon(l.lim), "osm"), keyboard: false }).addTo(lyOsm);
-      mk.bindPopup(() => { const el = document.createElement("div"); el.innerHTML = `<b>Hız sınırı ${l.lim}</b><small>Yolun OSM'deki sınırı burada değişiyor (bu yönde).</small>`; return el; });
+      mk.bindPopup(() => { const el = document.createElement("div"); el.innerHTML = `<b>Hız sınırı ${l.lim}</b><small>Yolun sınırı burada değişiyor (bu yönde).</small>`; return el; });
       osmMk.set(l.key, mk);
     }
   }
@@ -1402,7 +1400,7 @@ function openMenu() {
   for (const b of $("segRate").children) b.setAttribute("aria-pressed", Math.abs(+b.dataset.v - (set.rate || 1.02)) < 0.01);
   fillVoices();
   $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oBump").checked = set.bump; $("oLimsg").checked = set.limsg; $("oLanes").checked = set.lanes; $("oProv").checked = set.prov;
-  if (!$("osmInfo").textContent) $("osmInfo").textContent = osmNodes.length ? `Kayıtlı OSM noktası: ${osmNodes.length}. Yol verisi konum gelince indirilir.` : "OSM verisi konum gelince indirilir.";
+  if (!$("osmInfo").textContent) $("osmInfo").textContent = osmNodes.length ? `Kayıtlı OSM noktası: ${osmNodes.length}. Yol verisi konum gelince indirilir.` : "Harita verisi konum gelince indirilir.";
   $("sMenu").hidden = false;
 }
 $("segTheme").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.theme = b.dataset.v; saveSet(); applyTheme(); openMenu(); };
@@ -1579,7 +1577,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.38"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.39"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);

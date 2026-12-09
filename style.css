@@ -322,3 +322,17 @@ html.iosgap #dock,html.iosgap #navFab,html.iosgap #fabCenter,html.iosgap .sheet,
 #next .nx.hot.cam .d{background:var(--bad);color:#fff}
 #next .bigsign .big-d{background:rgba(15,22,28,.82);color:#fff;border-radius:10px;padding:6px 10px;align-self:center}
 #next .bigsign .sign-sv{width:min(240px,62vw);height:auto;filter:drop-shadow(0 2px 5px rgba(0,0,0,.5))}
+
+/* Uyarılar (v0.39): yan yana; tabela, altında ad, altında mesafe — kutu yok */
+#next .wrow{display:flex;align-items:flex-start;gap:14px;background:none;border:0;box-shadow:none;padding:0 2px}
+#next .ws{display:flex;flex-direction:column;align-items:center;gap:1px;background:none;border:0;box-shadow:none;padding:0;color:#fff;text-align:center;
+  text-shadow:0 0 3px #000,0 0 3px #000,0 1px 2px #000}
+#next .ws .wic{position:relative;width:46px;height:46px}
+#next .ws .wic svg{width:46px;height:46px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}
+#next .ws b{font-size:14px;font-weight:700;line-height:1.1;white-space:nowrap;margin-top:2px}
+#next .ws .d,#next .ws .big-d{font:700 16px/1.1 var(--f-num);font-variant-numeric:tabular-nums;background:none;padding:0;color:#fff}
+#next .wbig .wic,#next .wbig .wic svg{width:76px;height:76px}
+#next .wbig b{font-size:16px}
+#next .wbig .big-d{font-size:20px}
+#next .wbig .big-lim{left:56px;top:-6px;width:32px;height:32px;font-size:14px;border-width:4px}
+#next .wsg .sign-sv{width:min(220px,58vw);height:auto;filter:drop-shadow(0 2px 5px rgba(0,0,0,.5))}
