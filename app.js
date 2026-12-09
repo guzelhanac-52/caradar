@@ -823,22 +823,30 @@ function arrow(tok) {
 
 /* ---------- OSM işaretleri (görünür alanda) ---------- */
 let osmDrawAt = 0, osmDrawT = null;
+const osmMk = new Map();
 function drawOsm(force) {
   clearTimeout(osmDrawT);
   if (!force && Date.now() - osmDrawAt < 600) { osmDrawT = setTimeout(() => drawOsm(true), 650); return; }
   osmDrawAt = Date.now();
-  lyOsm.clearLayers(); if (map.getZoom() < 13) return;
-  const b = map.getBounds().pad(0.2); let n = 0;
-  for (const o of osmNodes) {
-    const k = o[3];
-    if (k === "K" ? !set.osm : k === "S" ? (!set.sig || map.getZoom() < 15) : (!set.bump || map.getZoom() < 15)) continue;
-    if (!b.contains([o[1], o[2]])) continue;
-    if (nav && !onRoute(o[1], o[2], o[5], ROUTE_TOL_OSM)) continue;
-    if (++n > 400) break;
-    const ic = k === "K" ? IC.radar : k === "S" ? IC.isik : IC.kasis;
-    const mk = L.marker([o[1], o[2]], { icon: pinIcon(ic, "osm"), keyboard: false }).addTo(lyOsm);
-    mk.bindPopup(() => { const el = document.createElement("div"); el.innerHTML = `<b>${k === "K" ? "Radar" : k === "S" ? "Trafik ışığı" : "Kasis"} (OpenStreetMap)</b>${o[4] ? `<div>Sınır ${o[4]}</div>` : ""}<small>Bu nokta OSM'den geliyor; düzenlemek için kendi uyarını ekleyebilirsin.</small>`; return el; });
+  // yalnız değişenleri ekle/kaldır: her seferinde silip çizmek tabelaları yanıp söndürüyordu
+  const want = new Set();
+  if (map.getZoom() >= 13) {
+    const b = map.getBounds().pad(0.2); let n = 0;
+    for (const o of osmNodes) {
+      const k = o[3];
+      if (k === "K" ? !set.osm : k === "S" ? (!set.sig || map.getZoom() < 15) : (!set.bump || map.getZoom() < 15)) continue;
+      if (!b.contains([o[1], o[2]])) continue;
+      if (nav && !onRoute(o[1], o[2], o[5], ROUTE_TOL_OSM)) continue;
+      if (++n > 400) break;
+      want.add(o[0]);
+      if (osmMk.has(o[0])) continue;
+      const ic = k === "K" ? IC.radar : k === "S" ? IC.isik : IC.kasis;
+      const mk = L.marker([o[1], o[2]], { icon: pinIcon(ic, "osm"), keyboard: false }).addTo(lyOsm);
+      mk.bindPopup(() => { const el = document.createElement("div"); el.innerHTML = `<b>${k === "K" ? "Radar" : k === "S" ? "Trafik ışığı" : "Kasis"} (OpenStreetMap)</b>${o[4] ? `<div>Sınır ${o[4]}</div>` : ""}<small>Bu nokta OSM'den geliyor; düzenlemek için kendi uyarını ekleyebilirsin.</small>`; return el; });
+      osmMk.set(o[0], mk);
+    }
   }
+  for (const [id, mk] of osmMk) if (!want.has(id)) { lyOsm.removeLayer(mk); osmMk.delete(id); }
 }
 
 /* ---------- yol tarifi (OSRM) ---------- */
@@ -981,7 +989,7 @@ function navCard() {
   if (nav.offN > 0 && nav.off > 45) return `<div class="card man"><div class="man-ic">${IC.kaza}</div><div><div class="man-d">Rota dışı</div><div class="man-t">${navBusy ? "Yeni rota hesaplanıyor…" : "Rotaya dönülüyor…"}</div></div></div>`;
   const st = nav.next; if (!st) return "";
   const d = st.s - nav.s, road = st.type === "arrive" ? "" : (st.ref && st.name ? st.ref + " · " + st.name : st.name || st.ref);
-  return `<div class="card man"><div class="man-ic">${stepIcon(st)}</div><div><div class="man-d">${fmtD(d)}</div><div class="man-t">${esc(st.type === "arrive" ? "Hedefe varış" : stepText(st))}${road ? `<small>${esc(road)}</small>` : ""}${dstChips(st)}</div>${nav.eta ? `<div class="man-eta">${esc(nav.eta)}</div>` : ""}</div></div>`;
+  return `<div class="card man"><div class="man-ic">${stepIcon(st)}</div><div><div class="man-d">${fmtW(d)}</div><div class="man-t">${esc(st.type === "arrive" ? "Hedefe varış" : stepText(st))}${road ? `<small>${esc(road)}</small>` : ""}${dstChips(st)}</div>${nav.eta ? `<div class="man-eta">${esc(nav.eta)}</div>` : ""}</div></div>`;
 }
 // Varınca üstte "Varış yerine ulaştınız" kartı; Tamam'a basılmazsa 15 sn sonra kendiliğinden kapanır
 let arriveT = null;
@@ -1160,7 +1168,7 @@ $("segSim").onclick = e => { const b = e.target.closest("button"); if (!b) retur
 $("segUp").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.up = b.dataset.v; saveSet(); applyUp(); if (follow && posView) followTo(posView); openMenu(); };
 $("iTol").onchange = e => { set.tol = Math.max(0, Math.min(30, +e.target.value || 0)); saveSet(); };
 $("oProv").onchange = e => { set.prov = e.target.checked; saveSet(); };
-for (const [id, k] of [["oOsm", "osm"], ["oSig", "sig"], ["oBump", "bump"], ["oLanes", "lanes"]]) $(id).onchange = e => { set[k] = e.target.checked; saveSet(); drawOsm(true); };
+for (const [id, k] of [["oOsm", "osm"], ["oSig", "sig"], ["oBump", "bump"], ["oLanes", "lanes"]]) $(id).onchange = e => { set[k] = e.target.checked; saveSet(); lyOsm.clearLayers(); osmMk.clear(); drawOsm(true); };
 $("simGo").onclick = () => { $("sMenu").hidden = true; beginSimDraw(); };
 $("simStop").onclick = () => { $("sMenu").hidden = true; stopSim(); };
 $("osmReload").onclick = () => { const c = pos ? [pos.lat, pos.lon] : [map.getCenter().lat, map.getCenter().lng]; loadArea(c[0], c[1], true); $("sMenu").hidden = true; };
@@ -1323,7 +1331,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.25"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.26"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 $("ver").textContent = VERSION;
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
 renderStatus();
