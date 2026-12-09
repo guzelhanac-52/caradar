@@ -113,7 +113,7 @@ const OSMT = {
   osmcam: { ad: "Radar (OSM)", ses: "radar", ic: IC.osmRadar, range: 900, say: [600, 250], hot: 400, cam: 1 },
   osmbump: { ad: "Kasis (OSM)", ses: "kasis", ic: IC.kasis, range: 200, say: [150], hot: 120 },
   isik: { ad: "Trafik ışığı", ic: IC.isik, range: 200, say: [], hot: 150 },
-  limsg: { ad: "Hız sınırı", ses: "hız sınırı", ic: IC.kaza, range: 200, say: [], hot: 120 }
+  limsg: { ad: "Hız sınırı", ses: "hız sınırı", ic: IC.kaza, range: 200, say: [120], hot: 120 }
 };
 // hız aşımı payı: 82 ve altı sınırlarda +5, üstünde +10
 const tolFor = lim => lim <= 82 ? 5 : 10;
@@ -154,7 +154,7 @@ function icOf(c) {
 const userTypes = () => Object.keys(BT).concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
 
 /* ---------- durum ---------- */
-const DEF_SET = { limsg: true, theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, prov: true, sound: false, simV: 50, up: "hdg", tilt: false };
+const DEF_SET = { voice: "", rate: 1.02, limsg: true, theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, prov: true, sound: false, simV: 50, up: "hdg", tilt: false };
 let set = Object.assign({}, DEF_SET, store.get("set", {}));
 // Eğik görünüm iPhone'da haritayla rota çizgisini kaydırıyor ve altta siyah boşluk bırakıyordu: bir kereliğine kapatılır
 if (!store.get("tiltOff1", false)) { set.tilt = false; store.set("set", set); store.set("tiltOff1", true); }
@@ -595,12 +595,14 @@ function speakFor(items, f, roadLim) {
       const key = it.c.key + ":" + si; if (spoken.has(key)) return;
       if (si < ty.say.length - 1 && it.d < ty.say[si + 1]) { spoken.set(key, Date.now()); return; } // sonraki eşiği zaten geçtik
       spoken.set(key, Date.now());
-      const r = it.d > 120 ? `${Math.round(it.d / 50) * 50} metre sonra ` : "";
+      // "300 metre ileride radar. Hız sınırı 82." — mesafe ekrandaki gibi yuvarlanır
+      const r = it.d > 60 ? `${navKm(it.d > 100 ? Math.round(it.d / 50) * 50 : Math.round(it.d / 10) * 10)} ileride ` : "";
       const sg = it.c.t === "yon" && it.c.p && it.c.p.sign;
-      let s = r + (sg && signSpeech(sg) ? "yön tabelası: " + signSpeech(sg) : (ty.ses || ty.ad.toLocaleLowerCase("tr")));
-      if (it.c.lim) s += `, sınır ${it.c.lim}`;
-      const lim = it.c.lim || roadLim; if (ty.cam && lim && f.spd * 3.6 > lim + tolFor(lim)) s += ". Yavaşla";
-      say(s.charAt(0).toUpperCase() + s.slice(1) + ".");
+      const name = it.c.t === "limsg" || it.c.t === "hizsin" ? "hız sınırı değişiyor" : (ty.ses || ty.kisa || ty.ad).toLocaleLowerCase("tr").replace(/ \(osm\)$/, "");
+      let s = r + (sg && signSpeech(sg) ? "yön tabelası: " + signSpeech(sg) : name) + ".";
+      if (it.c.lim) s += ` Hız sınırı ${it.c.lim}.`;
+      const lim = it.c.lim || roadLim, kmh = Math.round(f.spd * 3.6); if (ty.cam && lim && kmh > lim + tolFor(lim)) s += ` Hızınız ${kmh}, yavaşlayın.`;
+      say(s.charAt(0).toUpperCase() + s.slice(1));
     });
   }
   const now = Date.now(); for (const [k, t] of spoken) if (now - t > 4 * 60 * 1000) spoken.delete(k);
@@ -677,14 +679,27 @@ function renderAvg() {
 }
 
 /* ---------- ses ---------- */
-function say(text) {
-  if (!set.sound || !("speechSynthesis" in window)) return;
+// Türkçe sesler: seçilen; yoksa "Geliştirilmiş/Enhanced/Premium" olanlar önce
+const trVoices = () => ("speechSynthesis" in window ? speechSynthesis.getVoices() : []).filter(v => v.lang && v.lang.toLowerCase().replace("_", "-").startsWith("tr"));
+const voiceRank = v => (/premium/i.test(v.name) ? 3 : /enhanced|geli[sş]tiril|geli[sş]mi[sş]/i.test(v.name) ? 2 : 0) + (v.localService ? 1 : 0);
+function pickVoice() {
+  const vs = trVoices(); if (!vs.length) return null;
+  return vs.find(v => v.voiceURI === set.voice || v.name === set.voice) || vs.slice().sort((a, b) => voiceRank(b) - voiceRank(a))[0];
+}
+function say(text, force) {
+  if ((!set.sound && !force) || !("speechSynthesis" in window)) return;
   try {
-    const u = new SpeechSynthesisUtterance(text); u.lang = "tr-TR"; u.rate = 1.05;
-    const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.toLowerCase().startsWith("tr")); if (v) u.voice = v;
+    const u = new SpeechSynthesisUtterance(text); u.lang = "tr-TR"; u.rate = set.rate || 1.02; u.pitch = 1;
+    const v = pickVoice(); if (v) u.voice = v;
     speechSynthesis.speak(u);
   } catch (e) { }
 }
+function fillVoices() {
+  const el = $("iVoice"); if (!el) return;
+  const vs = trVoices().sort((a, b) => voiceRank(b) - voiceRank(a)), cur = pickVoice();
+  el.innerHTML = vs.length ? vs.map(v => `<option value="${esc(v.voiceURI)}"${cur && v.voiceURI === cur.voiceURI ? " selected" : ""}>${esc(v.name)}${voiceRank(v) >= 2 ? " ★" : ""}</option>`).join("") : `<option value="">Türkçe ses bulunamadı</option>`;
+}
+if ("speechSynthesis" in window) speechSynthesis.addEventListener?.("voiceschanged", fillVoices);
 function beep() {
   if (!set.sound) return;
   try {
@@ -815,9 +830,12 @@ function camFrame(force, dt) {
   else if (set.up === "north" && map.getBearing() !== 0) map.setBearing(0);
   const zc = map.getZoom(), z = Math.abs(camZ - zc) < 0.01 ? camZ : zc + (camZ - zc) * (1 - Math.exp(-dt / 0.6));
   let c = L.latLng(disp.lat, disp.lon);
-  if (moving) {
-    // harita kutusu ekranın altından taşar (eğik görünümde alt kenar boş kalmasın diye); ok yine ekranın aynı yerinde dursun
-    const mpp = 156543.03 * Math.cos(disp.lat * D2R) / Math.pow(2, z), off = Math.min(innerWidth, innerHeight) * 0.24 * mpp, h = disp.camH ?? disp.hdg;
+  const navUp = nav && set.up === "hdg" && (disp.camH ?? disp.hdg) != null;
+  if (moving || navUp) {
+    // ok ekranın ortasının altında dursun, önündeki yol daha çok görünsün.
+    // Navigasyonda ok ekranın alttan 1/3'ünde (ortanın H/6 altı); normal modda biraz aşağıda.
+    const px = navUp ? (innerHeight + iosGap()) / 6 : Math.min(innerWidth, innerHeight) * 0.24;
+    const mpp = 156543.03 * Math.cos(disp.lat * D2R) / Math.pow(2, z), off = px * mpp, h = disp.camH ?? disp.hdg;
     c = L.latLng(disp.lat + Math.cos(h * D2R) * off / 110540, disp.lon + Math.sin(h * D2R) * off / (111320 * Math.cos(disp.lat * D2R)));
   }
   const cur = map.getCenter();
@@ -970,6 +988,15 @@ const flagIc = '<svg viewBox="0 0 40 40"><path d="M10 37V4" stroke="#111" stroke
 const roundIc = '<svg viewBox="0 0 24 24"><circle cx="12" cy="10" r="5"/><path d="M12 22v-7M17 10h4M18.5 7.5 21 10l-2.5 2.5"/></svg>';
 const MODTOK = { left: "left", right: "right", "slight left": "slight_left", "slight right": "slight_right", "sharp left": "sharp_left", "sharp right": "sharp_right", uturn: "reverse", straight: "through" };
 const MODTXT = { left: "sola", right: "sağa", "slight left": "hafif sola", "slight right": "hafif sağa", "sharp left": "keskin sola", "sharp right": "keskin sağa" };
+// Sesli komutlar nazik biçimde: "sola dön" → "sola dönün"
+const SAYV = [["dön", "dönün"], ["devam et", "devam edin"], ["çık", "çıkın"], ["gir", "girin"], ["katıl", "katılın"], ["yap", "yapın"]];
+const sayForm = t => SAYV.reduce((x, [a, b]) => x.replace(new RegExp("(^|\\s)" + a + "(?=$|[\\s,.])", "g"), "$1" + b), t);
+// Yön levhasında yer adı varsa "İstanbul yönüne", yoksa yol adı
+function toWhere(st, road) {
+  const u = st._us && st._us.sign && st._us.sign.r && st._us.sign.r.find(r => r && r.t);
+  const m = String(st.dst || "").match(/^(?:[^:]*:\s*)?(.*)$/), n = u ? u.t : (m && m[1] ? m[1].split(/\s*[,;]\s*/).filter(Boolean)[0] : "");
+  return n ? `, ${n} yönüne` : road ? `, ${road}` : "";
+}
 const lcf = s => /^U /.test(s) ? s : s.charAt(0).toLocaleLowerCase("tr") + s.slice(1);
 const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 function stepText(st) {
@@ -1001,7 +1028,7 @@ async function routeTo(dest, opt = {}) {
     const j = await r.json();
     if (j.code !== "Ok" || !j.routes || !j.routes.length) throw new Error(j.message || j.code || "rota yok");
     buildNav(j.routes[0], dest);
-    if (!opt.quiet) say(`Rota hazır. ${navKm(nav.total)}, ${navMin(nav.dur)}.`); else say("Rota yeniden hesaplandı.");
+    if (!opt.quiet) say(`Rota hazır. ${navKm(nav.total)}, yaklaşık ${navMin(nav.dur)}.`); else say("Yeni rota hesaplandı.");
     store.set("dest", dest);
     if (!opt.quiet) { toast(`Rota: ${fmtD(nav.total)}, ${navMin(nav.dur)}.`); setFollow(true); }
   } catch (e) {
@@ -1079,7 +1106,7 @@ function navUpdate(f) {
   if (!p) return;
   nav.off = p.d;
   if (p.d > 45 && (f.acc || 0) < 60) nav.offN++; else { nav.offN = 0; if (p.s >= nav.s - 30) { nav.s = p.s; nav.idx = p.i; splitRoute(); } }
-  if (nav.offN >= 3 && !navBusy && Date.now() - nav.lastReq > 12000) { say("Rotadan çıktın."); routeTo(nav.dest, { quiet: true }); return; }
+  if (nav.offN >= 3 && !navBusy && Date.now() - nav.lastReq > 12000) { say("Rotadan çıktınız, yeni rota hesaplanıyor."); routeTo(nav.dest, { quiet: true }); return; }
   const rem = Math.max(0, nav.total - nav.s);
   if (rem < 30 && nav.offN === 0) { const t0 = nav.start; say("Varış yerine ulaştınız."); endNav(true); showArrive(t0); return; }
   // sıradaki manevra
@@ -1090,8 +1117,8 @@ function navUpdate(f) {
     const nx = nav.steps.slice(ni + 1).find(x => !silentStep(x));
     const road = st.name || st.ref;
     const arr = st.type === "arrive";
-    if (d <= far && d > near * 1.6 && !spoken.has("nav:f" + ni)) { spoken.set("nav:f" + ni, Date.now()); say(`${navKm(Math.round(d / 50) * 50)} sonra ${arr ? "hedefe varacaksın" : lcf(stepText(st))}${road && !arr ? ", " + road : ""}.`); }
-    if (d <= near && !arr && !spoken.has("nav:n" + ni)) { spoken.set("nav:n" + ni, Date.now()); spoken.set("nav:f" + ni, Date.now()); say(stepText(st) + (nx && nx.type !== "arrive" && nx.s - st.s < 120 ? `, ardından ${lcf(stepText(nx))}` : "") + "."); }
+    if (d <= far && d > near * 1.6 && !spoken.has("nav:f" + ni)) { spoken.set("nav:f" + ni, Date.now()); say(`${navKm(Math.round(d / 50) * 50)} sonra ${arr ? "varış noktanızdasınız" : lcf(sayForm(stepText(st)))}${!arr ? toWhere(st, road) : ""}.`); }
+    if (d <= near && !arr && !spoken.has("nav:n" + ni)) { spoken.set("nav:n" + ni, Date.now()); spoken.set("nav:f" + ni, Date.now()); say(sayForm(stepText(st)) + toWhere(st, "") + (nx && nx.type !== "arrive" && nx.s - st.s < 120 ? `, ardından ${lcf(sayForm(stepText(nx)))}` : "") + "."); }
   }
   nav.next = st;
   const left = nav.dur * rem / nav.total, eta = new Date(Date.now() + left * 1000);
@@ -1329,12 +1356,17 @@ function openMenu() {
   for (const b of $("segTheme").children) b.setAttribute("aria-pressed", b.dataset.v === set.theme);
   for (const b of $("segSim").children) b.setAttribute("aria-pressed", +b.dataset.v === set.simV);
   for (const b of $("segUp").children) b.setAttribute("aria-pressed", b.dataset.v === set.up);
+  for (const b of $("segRate").children) b.setAttribute("aria-pressed", Math.abs(+b.dataset.v - (set.rate || 1.02)) < 0.01);
+  fillVoices();
   $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oBump").checked = set.bump; $("oLimsg").checked = set.limsg; $("oLanes").checked = set.lanes; $("oProv").checked = set.prov;
   if (!$("osmInfo").textContent) $("osmInfo").textContent = osmNodes.length ? `Kayıtlı OSM noktası: ${osmNodes.length}. Yol verisi konum gelince indirilir.` : "OSM verisi konum gelince indirilir.";
   $("sMenu").hidden = false;
 }
 $("segTheme").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.theme = b.dataset.v; saveSet(); applyTheme(); openMenu(); };
 $("segSim").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.simV = +b.dataset.v; saveSet(); if (simRun) { simRun.v = set.simV; renderStatus(); } openMenu(); };
+$("segRate").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.rate = +b.dataset.v; saveSet(); openMenu(); say("300 metre ileride radar. Hız sınırı 82.", true); };
+$("iVoice").onchange = e => { set.voice = e.target.value; saveSet(); say("Merhaba, sesli uyarılar bu sesle okunacak.", true); };
+$("voiceTest").onclick = () => { unlockAudio(); say("200 metre sonra sola dönün, İstanbul yönüne.", true); };
 $("segUp").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.up = b.dataset.v; saveSet(); applyUp(); if (follow && posView) followTo(posView); openMenu(); };
 
 $("oProv").onchange = e => { set.prov = e.target.checked; saveSet(); };
@@ -1503,7 +1535,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.34"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.35"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);

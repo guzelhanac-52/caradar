@@ -297,3 +297,28 @@ html.iosgap #dock,html.iosgap #navFab,html.iosgap #fabCenter,html.iosgap .sheet,
 .tarr{width:26px;height:26px}
 .tsign.usr{background:none;border:0;padding:0;box-shadow:none}
 .tsign.usr .sign-sv{width:min(240px,100%);height:auto}
+
+/* Üstteki uyarı kartları: kutu/çerçeve yok; tabela ve yanında küçük koyu etiket */
+#next .big,#next .bigsign,#next .nx{background:none;border:0;box-shadow:none;padding:0;animation:none}
+#next .big,#next .bigsign{grid-template-columns:auto auto;justify-content:start;gap:8px}
+#next .big-ic,#next .big-ic svg{width:72px;height:72px}
+#next .big-ic svg,#next .nx .ic svg{filter:drop-shadow(0 2px 4px rgba(0,0,0,.55))}
+#next .big-lim{left:56px;top:-4px;width:34px;height:34px;font-size:15px;border-width:4px}
+#next .big-tx,#next .nx>div:nth-child(2){background:rgba(15,22,28,.82);color:#fff;border-radius:10px;padding:5px 10px;width:max-content;max-width:100%}
+#next .big-tx b{font-size:16px;margin-top:2px}
+#next .big-d{font-size:22px}
+#next .nx{grid-template-columns:44px auto auto;justify-content:start;gap:6px}
+#next .nx .ic,#next .nx .ic svg{width:40px;height:40px}
+#next .nx b{font-size:14px}
+#next .nx small{color:#cfd8de;font-size:12px}
+#next .nx .d{background:rgba(15,22,28,.82);color:#fff;border-radius:10px;padding:6px 9px;font-size:16px}
+#next .nx.sm{grid-template-columns:32px auto auto}
+#next .nx.sm .ic,#next .nx.sm .ic svg{width:30px;height:30px}
+#next .nx.sm .d{font-size:14px;padding:4px 8px}
+#next .big .big-tx{border:2px solid transparent}
+#next .big:not(.calm) .big-tx{background:rgba(120,82,0,.9);border-color:var(--warn)}
+#next .big.cam .big-tx{background:rgba(130,20,22,.9);border-color:var(--bad)}
+#next .nx.hot .d{background:var(--warn);color:#111}
+#next .nx.hot.cam .d{background:var(--bad);color:#fff}
+#next .bigsign .big-d{background:rgba(15,22,28,.82);color:#fff;border-radius:10px;padding:6px 10px;align-self:center}
+#next .bigsign .sign-sv{width:min(240px,62vw);height:auto;filter:drop-shadow(0 2px 5px rgba(0,0,0,.5))}
