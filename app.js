@@ -152,10 +152,12 @@ function icOf(c) {
 const userTypes = () => Object.keys(BT).concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
 
 /* ---------- durum ---------- */
-const DEF_SET = { vmode: "rec", voice: "", rate: 1.02, limsg: true, theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, prov: true, sound: false, simV: 50, up: "hdg", tilt: false };
+const DEF_SET = { vmode: "rec", voice: "", rate: 1.02, limsg: true, theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, prov: true, sound: false, simV: 100, up: "hdg", tilt: false };
 let set = Object.assign({}, DEF_SET, store.get("set", {}));
 // Eğik görünüm iPhone'da haritayla rota çizgisini kaydırıyor ve altta siyah boşluk bırakıyordu: bir kereliğine kapatılır
 if (!store.get("tiltOff1", false)) { set.tilt = false; store.set("set", set); store.set("tiltOff1", true); }
+// test sürüşü hızı bir kereliğine 100 km/s yapılır
+if (!store.get("sim100", false)) { set.simV = 100; store.set("set", set); store.set("sim100", true); }
 let points = store.get("points", []);
 if (!Array.isArray(points)) points = [];
 // eski iki noktalı "koridor" kayıtları → başlangıç + son tabelası
@@ -1787,7 +1789,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.44"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.45"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
