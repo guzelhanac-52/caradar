@@ -277,3 +277,8 @@ h3.sub{margin:4px 0 0;font-size:14px;color:var(--muted);font-weight:600}
 #map .leaflet-popup-content-wrapper{transform:rotate(var(--unrot,0deg));transform-origin:50% calc(100% + 20px)}
 #map .leaflet-popup-tip-container{transform:rotate(var(--unrot,0deg));transform-origin:50% 100%}
 #attr{position:fixed;right:max(6px,var(--sr));bottom:calc(var(--dock-h,96px) + 4px - var(--gap,0px));z-index:590;font-size:10px;color:#9fb3c2;background:rgba(0,0,0,.45);padding:1px 5px;border-radius:5px;text-decoration:none}
+
+/* iOS ana ekran: görünür alan kısa kaldığında alttaki öğeler sayfanın içinde */
+body{position:relative}
+html.iosgap,html.iosgap body{height:var(--fullh);overflow:hidden}
+html.iosgap #dock,html.iosgap #navFab,html.iosgap #fabCenter,html.iosgap .sheet,html.iosgap #attr{position:absolute}

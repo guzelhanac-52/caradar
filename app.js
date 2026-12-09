@@ -1319,20 +1319,27 @@ function toast(msg, a1, f1, a2, f2) {
   toastEl.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { toastEl.hidden = true; }, a1 ? 6000 : 3500);
 }
 function fixIosGap() {
+  // iOS ana ekran uygulamasında görünür alan ekrandan kısa kalabiliyor; sabit (fixed) öğeler o alanın altına çizilmiyor.
+  // O durumda sayfayı ekranın tam boyuna uzatıp alttaki öğeleri sayfanın içine (absolute) yerleştiriyoruz.
   const st = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
   const port = innerHeight > innerWidth;
   let g = st && port ? screen.height - innerHeight : 0;
   if (g < 0 || g > 120) g = 0;
-  document.documentElement.style.setProperty("--gap", g + "px");
+  const h = document.documentElement;
+  h.classList.toggle("iosgap", g > 0);
+  h.style.setProperty("--fullh", (innerHeight + g) + "px");
+  h.style.setProperty("--gap", "0px");
+  $("ver").textContent = VERSION + (st ? ` · ${innerHeight}/${screen.height}/${Math.round(visualViewport ? visualViewport.height : 0)}/${h.clientHeight}` : "");
 }
-fixIosGap(); addEventListener("resize", () => setTimeout(fixIosGap, 150));
+addEventListener("resize", () => setTimeout(fixIosGap, 150));
 new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", $("dock").offsetHeight + "px")).observe($("dock"));
 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.26"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
-$("ver").textContent = VERSION;
+const VERSION = "v0.27"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+fixIosGap();
+
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
 renderStatus();
 addEventListener("pointerdown", () => { unlockAudio(); keepAwake(); }, { once: true, capture: true });
