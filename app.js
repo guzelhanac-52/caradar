@@ -176,8 +176,13 @@ const last = store.get("last", [39.92, 32.85, 13]);
    ve ekranın ortasında durur; böylece hangi açıda dönerse dönsün ekranda boşluk kalmaz. Leaflet içeride hep
    "kuzey yukarı" çalışır (iPhone'da sorunsuz olan mod); dokunma ve sürükleme dönüş açısına göre çevrilir. */
 const mapEl = $("map");
+function iosGap() {
+  const st = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  const g = st && innerHeight > innerWidth ? screen.height - innerHeight : 0;
+  return g > 0 && g <= 120 ? g : 0;
+}
 function sizeMap() {
-  const W = innerWidth, H = innerHeight, D = Math.ceil(Math.hypot(W, H)) + 8;
+  const W = innerWidth, H = innerHeight + iosGap(), D = Math.ceil(Math.hypot(W, H)) + 8;
   Object.assign(mapEl.style, { width: D + "px", height: D + "px", left: (W - D) / 2 + "px", top: (H - D) / 2 + "px" });
 }
 sizeMap();
@@ -1321,15 +1326,11 @@ function toast(msg, a1, f1, a2, f2) {
 function fixIosGap() {
   // iOS ana ekran uygulamasında görünür alan ekrandan kısa kalabiliyor; sabit (fixed) öğeler o alanın altına çizilmiyor.
   // O durumda sayfayı ekranın tam boyuna uzatıp alttaki öğeleri sayfanın içine (absolute) yerleştiriyoruz.
-  const st = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
-  const port = innerHeight > innerWidth;
-  let g = st && port ? screen.height - innerHeight : 0;
-  if (g < 0 || g > 120) g = 0;
-  const h = document.documentElement;
+  const g = iosGap(), h = document.documentElement;
   h.classList.toggle("iosgap", g > 0);
   h.style.setProperty("--fullh", (innerHeight + g) + "px");
   h.style.setProperty("--gap", "0px");
-  $("ver").textContent = VERSION + (st ? ` · ${innerHeight}/${screen.height}/${Math.round(visualViewport ? visualViewport.height : 0)}/${h.clientHeight}` : "");
+  $("ver").textContent = VERSION;
 }
 addEventListener("resize", () => setTimeout(fixIosGap, 150));
 new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", $("dock").offsetHeight + "px")).observe($("dock"));
@@ -1337,7 +1338,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.27"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.28"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
