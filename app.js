@@ -97,10 +97,10 @@ const BT = {
   avgA: { ad: "Ortalama hız tespit başlangıcı", kisa: "Ort. hız başı", ses: "ortalama hız denetimi", ic: IC.avgA, range: 900, lim: true, cam: 1 },
   avgB: { ad: "Ortalama hız tespit sonu", kisa: "Ort. hız sonu", ses: "ortalama hız denetimi sonu", ic: IC.avgB, range: 600 },
   polis: { ad: "Polis noktası", kisa: "Polis", ses: "polis noktası", ic: IC.polis, range: 900, cam: 1 },
-  isikU: { ad: "Kırmızı ışık", kisa: "Kırmızı ışık", ic: IC.isikU, range: 300 },
-  yaya: { ad: "Yaya geçidi", ic: IC.yaya, range: 300 },
-  kasis: { ad: "Kasis", ic: IC.kasis, range: 300 },
-  cukur: { ad: "Çukur / bozuk yol", kisa: "Çukur", ses: "çukur", ic: IC.cukur, range: 300 },
+  isikU: { ad: "Kırmızı ışık", kisa: "Kırmızı ışık", ic: IC.isikU, range: 200 },
+  yaya: { ad: "Yaya geçidi", ic: IC.yaya, range: 200 },
+  kasis: { ad: "Kasis", ic: IC.kasis, range: 200 },
+  cukur: { ad: "Çukur / bozuk yol", kisa: "Çukur", ses: "çukur", ic: IC.cukur, range: 200 },
   viraj: { ad: "Tehlikeli viraj", kisa: "Viraj", ic: IC.viraj, range: 450, lim: true },
   okul: { ad: "Okul geçidi", kisa: "Okul", ic: IC.okul, range: 450, lim: true },
   kaza: { ad: "Tehlike", ic: IC.kaza, range: 450 },
@@ -108,9 +108,11 @@ const BT = {
 };
 const OSMT = {
   osmcam: { ad: "Radar (OSM)", ses: "radar", ic: IC.osmRadar, range: 900, say: [600, 250], hot: 400, cam: 1 },
-  osmbump: { ad: "Kasis (OSM)", ses: "kasis", ic: IC.kasis, range: 250, say: [150], hot: 120 },
-  isik: { ad: "Trafik ışığı", ic: IC.isik, range: 250, say: [], hot: 150 }
+  osmbump: { ad: "Kasis (OSM)", ses: "kasis", ic: IC.kasis, range: 200, say: [150], hot: 120 },
+  isik: { ad: "Trafik ışığı", ic: IC.isik, range: 200, say: [], hot: 150 }
 };
+// hız aşımı payı: 82 ve altı sınırlarda +5, üstünde +10
+const tolFor = lim => lim <= 82 ? 5 : 10;
 const T = {};
 let ctypes = store.get("types", []), typeOv = store.get("typeOv", {});
 if (!Array.isArray(ctypes)) ctypes = []; if (!typeOv || typeof typeOv !== "object") typeOv = {};
@@ -524,7 +526,7 @@ function speakFor(items, f, roadLim) {
       const sg = it.c.t === "yon" && it.c.p && it.c.p.sign;
       let s = r + (sg && signSpeech(sg) ? "yön tabelası: " + signSpeech(sg) : (ty.ses || ty.ad.toLocaleLowerCase("tr")));
       if (it.c.lim) s += `, sınır ${it.c.lim}`;
-      const lim = it.c.lim || roadLim; if (ty.cam && lim && f.spd * 3.6 > lim + set.tol) s += ". Yavaşla";
+      const lim = it.c.lim || roadLim; if (ty.cam && lim && f.spd * 3.6 > lim + tolFor(lim)) s += ". Yavaşla";
       say(s.charAt(0).toUpperCase() + s.slice(1) + ".");
     });
   }
@@ -598,7 +600,7 @@ function renderAvg() {
   box.hidden = false;
   $("avgV").textContent = Math.round(avg);
   $("avgK").textContent = corr ? "ORT. HIZ" : "SON ORT.";
-  box.classList.toggle("over", !!lim && avg > lim);
+  box.classList.toggle("over", !!lim && avg > lim + tolFor(lim));
 }
 
 /* ---------- ses ---------- */
@@ -776,6 +778,25 @@ function setFollow(v) { if (!v) camEnd(); follow = v; $("fabCenter").hidden = v;
 
 /* ---------- HUD ---------- */
 let lastHud = "";
+// Kartları yalnız gerçekten değişince yeniden kur; sadece mesafe değiştiyse yalnız yazıyı güncelle (resimler yeniden yüklenip yanıp sönmesin)
+const DRE = /<div class="(d|big-d|man-d|man-eta)">([^<]*)<\/div>/g;
+function setHud(html) {
+  if (html === lastHud) return; lastHud = html;
+  const box = $("next"), tmp = document.createElement("div"); tmp.innerHTML = html;
+  const nw = [...tmp.children], old = [...box.children];
+  const shape = h => h.replace(DRE, '<div class="$1"></div>');
+  nw.forEach((n, i) => {
+    const o = old[i], h = n.outerHTML;
+    if (o && o._h === h) return;
+    if (o && o._s === shape(h)) {
+      const a = o.querySelectorAll(".d,.big-d,.man-d,.man-eta"), b = n.querySelectorAll(".d,.big-d,.man-d,.man-eta");
+      if (a.length === b.length) { a.forEach((e, j) => { if (e.textContent !== b[j].textContent) e.textContent = b[j].textContent; }); o._h = h; return; }
+    }
+    n._h = h; n._s = shape(h);
+    if (o) box.replaceChild(n, o); else box.appendChild(n);
+  });
+  for (let i = nw.length; i < old.length; i++) old[i].remove();
+}
 function renderHud(f, R, items) {
   const kmh = Math.round(f.spd * 3.6);
   $("cur").textContent = kmh;
@@ -784,7 +805,7 @@ function renderHud(f, R, items) {
   const lim = corr && corr.lim ? corr.lim : camNear ? camNear.c.lim : R ? R.lim : null, est = !(corr && corr.lim) && !camNear && R && R.est;
   const le = $("limit"); le.textContent = lim ?? "–"; le.classList.toggle("est", !!est); le.classList.toggle("none", lim == null);
   $("limNote").hidden = !est;
-  const over = lim != null && !est && kmh > lim + set.tol;
+  const over = lim != null && !est && kmh > lim + tolFor(lim);
   $("curBox").classList.toggle("over", over);
   if (over && Date.now() - lastBeep > 8000) { lastBeep = Date.now(); beep(); }
 
@@ -812,7 +833,7 @@ function renderHud(f, R, items) {
     return `<div class="card nx${i ? " sm" : ""}${hot ? " hot" : ""}${it.ty.cam ? " cam" : ""}"><div class="ic">${icOf(it.c)}</div><div><b>${esc(it.ty.ad)}</b>${sub && !i ? `<small>${esc(sub)}</small>` : ""}</div><div class="d">${fmtW(it.d)}</div></div>`;
   }).join("");
   if (set.lanes && R && R.tl) html += `<div class="card lanes" aria-label="Şeritler">${R.tl.split("|").slice(0, 7).map(t => `<div class="lane">${arrow(t)}</div>`).join("")}</div>`;
-  if (html !== lastHud) { lastHud = html; $("next").innerHTML = html; }
+  setHud(html);
 }
 const AR = { through: "M12 22V4M6 10l6-6 6 6", right: "M9 22v-9q0-5 5-5h6M16 4l4 4-4 4", slight_right: "M9 22v-7l8-8M12 6h5.5v5.5", sharp_right: "M8 22V8l9 10M17 12v6h-6", reverse: "M16 22V10q0-6-5-6t-5 6v5M3 12l3 3 3-3", merge_to_left: "M15 22v-6l-6-6V5M5 9l4-4 4 4" };
 const MIR = { left: "right", slight_left: "slight_right", sharp_left: "sharp_right", merge_to_right: "merge_to_left" };
@@ -1164,14 +1185,14 @@ function openMenu() {
   for (const b of $("segTheme").children) b.setAttribute("aria-pressed", b.dataset.v === set.theme);
   for (const b of $("segSim").children) b.setAttribute("aria-pressed", +b.dataset.v === set.simV);
   for (const b of $("segUp").children) b.setAttribute("aria-pressed", b.dataset.v === set.up);
-  $("iTol").value = set.tol; $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oBump").checked = set.bump; $("oLanes").checked = set.lanes; $("oProv").checked = set.prov;
+  $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oBump").checked = set.bump; $("oLanes").checked = set.lanes; $("oProv").checked = set.prov;
   if (!$("osmInfo").textContent) $("osmInfo").textContent = osmNodes.length ? `Kayıtlı OSM noktası: ${osmNodes.length}. Yol verisi konum gelince indirilir.` : "OSM verisi konum gelince indirilir.";
   $("sMenu").hidden = false;
 }
 $("segTheme").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.theme = b.dataset.v; saveSet(); applyTheme(); openMenu(); };
 $("segSim").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.simV = +b.dataset.v; saveSet(); if (simRun) { simRun.v = set.simV; renderStatus(); } openMenu(); };
 $("segUp").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.up = b.dataset.v; saveSet(); applyUp(); if (follow && posView) followTo(posView); openMenu(); };
-$("iTol").onchange = e => { set.tol = Math.max(0, Math.min(30, +e.target.value || 0)); saveSet(); };
+
 $("oProv").onchange = e => { set.prov = e.target.checked; saveSet(); };
 for (const [id, k] of [["oOsm", "osm"], ["oSig", "sig"], ["oBump", "bump"], ["oLanes", "lanes"]]) $(id).onchange = e => { set[k] = e.target.checked; saveSet(); lyOsm.clearLayers(); osmMk.clear(); drawOsm(true); };
 $("simGo").onclick = () => { $("sMenu").hidden = true; beginSimDraw(); };
@@ -1338,7 +1359,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.28"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.29"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
