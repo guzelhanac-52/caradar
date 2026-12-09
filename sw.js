@@ -1,8 +1,10 @@
 // Caradar service worker: uygulama kabuğu önbellekte, harita karoları gezdikçe önbelleğe alınır (çevrimdışı yardım).
-const APP = "cr-app-v42", TILES = "cr-tiles-v1", VOICE = "cr-voice-v2", MAX_TILES = 4000;
+const APP = "cr-app-v43", TILES = "cr-tiles-v1", VOICE = "cr-voice-v2", MAX_TILES = 4000;
 const SHELL = ["./", "index.html", "style.css", "app.js", "vendor/leaflet.js", "vendor/leaflet.css", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/signs/yaya.png", "icons/signs/kasis.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== APP && k !== TILES && k !== VOICE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
+// karoyu kaydedildiği zamanla birlikte sakla (1 günden eskiler arkada yenilenir)
+async function keep(c, req, r) { const b = await r.blob(); return c.put(req, new Response(b, { headers: { "content-type": r.headers.get("content-type") || "image/png", "x-saved": String(Date.now()) } })); }
 let trimming = false;
 async function trim() {
   if (trimming) return; trimming = true;
@@ -14,8 +16,13 @@ self.addEventListener("fetch", e => {
   if (u.hostname === "tile.openstreetmap.org") {
     e.respondWith(caches.open(TILES).then(async c => {
       const hit = await c.match(e.request);
-      if (hit) return hit;
-      try { const r = await fetch(e.request); if (r.ok) { c.put(e.request, r.clone()); if (Math.random() < 0.05) trim(); } return r; }
+      if (hit) {
+        // 1 günden eski karo: önce eldekini göster, arkada yenisini indir (OSM düzenlemeleri haritaya gelsin)
+        const age = Date.now() - +(hit.headers.get("x-saved") || 0);
+        if (!(age < 86400000)) e.waitUntil(fetch(new Request(e.request, { cache: "no-cache" })).then(r => { if (r.ok) return keep(c, e.request, r); }).catch(() => { }));
+        return hit;
+      }
+      try { const r = await fetch(new Request(e.request, { cache: "no-cache" })); if (r.ok) { keep(c, e.request, r.clone()); if (Math.random() < 0.05) trim(); } return r; }
       catch (err) { return hit || Response.error(); }
     }));
     return;

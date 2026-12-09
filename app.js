@@ -219,7 +219,7 @@ map.mouseEventToContainerPoint = e => {
 }
 addEventListener("resize", () => setTimeout(() => { sizeMap(); map.invalidateSize(); }, 120));
 
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, crossOrigin: true, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
 const lyUser = L.layerGroup().addTo(map), lyOsm = L.layerGroup().addTo(map), lySim = L.layerGroup().addTo(map);
 const meIcon = L.divIcon({ className: "me", iconSize: [44, 44], iconAnchor: [22, 22], html: '<svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="#1d5bb8" fill-opacity=".18"/><path d="M22 6 33 36l-11-6-11 6z" fill="#1d5bb8" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>' });
 let meMk = null, accC = null;
@@ -1425,7 +1425,15 @@ $("oProv").onchange = e => { set.prov = e.target.checked; saveSet(); };
 for (const [id, k] of [["oOsm", "osm"], ["oSig", "sig"], ["oBump", "bump"], ["oLanes", "lanes"], ["oLimsg", "limsg"]]) $(id).onchange = e => { set[k] = e.target.checked; saveSet(); lyOsm.clearLayers(); osmMk.clear(); drawOsm(true); };
 $("simGo").onclick = () => { $("sMenu").hidden = true; beginSimDraw(); };
 $("simStop").onclick = () => { $("sMenu").hidden = true; stopSim(); };
-$("osmReload").onclick = () => { const c = pos ? [pos.lat, pos.lon] : [map.getCenter().lat, map.getCenter().lng]; loadArea(c[0], c[1], true); $("sMenu").hidden = true; };
+// Ekrandaki harita karolarını önbellekten silip yeniden indir (yeni OSM düzenlemeleri görünsün)
+async function refreshTiles() {
+  try {
+    const c = await caches.open("cr-tiles-v1");
+    await Promise.all(Object.values(tiles._tiles || {}).map(t => t.el && t.el.src && c.delete(t.el.src)));
+  } catch (e) { }
+  tiles.redraw();
+}
+$("osmReload").onclick = () => { refreshTiles(); const c = pos ? [pos.lat, pos.lon] : [map.getCenter().lat, map.getCenter().lng]; loadArea(c[0], c[1], true); $("sMenu").hidden = true; };
 $("mClose").onclick = () => { $("sMenu").hidden = true; };
 for (const s of document.querySelectorAll(".sheet")) s.addEventListener("click", e => { if (e.target === s) s.hidden = true; });
 
@@ -1587,7 +1595,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.42"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.43"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
