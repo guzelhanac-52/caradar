@@ -601,7 +601,7 @@ function speakFor(items, f, roadLim) {
       const name = it.c.t === "limsg" || it.c.t === "hizsin" ? "hız sınırı değişiyor" : (ty.ses || ty.kisa || ty.ad).toLocaleLowerCase("tr").replace(/ \(osm\)$/, "");
       let s = r + (sg && signSpeech(sg) ? "yön tabelası: " + signSpeech(sg) : name) + ".";
       if (it.c.lim) s += ` Hız sınırı ${it.c.lim}.`;
-      const lim = it.c.lim || roadLim, kmh = Math.round(f.spd * 3.6); if (ty.cam && lim && kmh > lim + tolFor(lim)) s += ` Hızınız ${kmh}, yavaşlayın.`;
+      // hız aşımı sesli söylenmez (şimdilik)
       say(s.charAt(0).toUpperCase() + s.slice(1));
     });
   }
@@ -899,7 +899,7 @@ function renderHud(f, R, items) {
   $("limNote").hidden = !est;
   const over = lim != null && !est && kmh > lim + tolFor(lim);
   $("curBox").classList.toggle("over", over);
-  if (over && Date.now() - lastBeep > 8000) { lastBeep = Date.now(); beep(); }
+  // hız aşımında bip yok (şimdilik); kutu kırmızı olur
 
   if (R) {
     $("road").innerHTML = (R.ref ? `<b class="ref${/^O-/.test(R.ref) ? " o" : ""}">${esc(R.ref.split(";")[0])}</b>` : "") + esc(R.name || (R.hw && R.hw.endsWith("_link") ? "Bağlantı yolu" : "İsimsiz yol"));
@@ -1028,7 +1028,7 @@ async function routeTo(dest, opt = {}) {
     const j = await r.json();
     if (j.code !== "Ok" || !j.routes || !j.routes.length) throw new Error(j.message || j.code || "rota yok");
     buildNav(j.routes[0], dest);
-    if (!opt.quiet) say(`Rota hazır. ${navKm(nav.total)}, yaklaşık ${navMin(nav.dur)}.`); else say("Yeni rota hesaplandı.");
+    if (!opt.quiet) say(`Rota hazır. ${navKm(nav.total)}, yaklaşık ${navMin(nav.dur)}.`); 
     store.set("dest", dest);
     if (!opt.quiet) { toast(`Rota: ${fmtD(nav.total)}, ${navMin(nav.dur)}.`); setFollow(true); }
   } catch (e) {
@@ -1106,7 +1106,7 @@ function navUpdate(f) {
   if (!p) return;
   nav.off = p.d;
   if (p.d > 45 && (f.acc || 0) < 60) nav.offN++; else { nav.offN = 0; if (p.s >= nav.s - 30) { nav.s = p.s; nav.idx = p.i; splitRoute(); } }
-  if (nav.offN >= 3 && !navBusy && Date.now() - nav.lastReq > 12000) { say("Rotadan çıktınız, yeni rota hesaplanıyor."); routeTo(nav.dest, { quiet: true }); return; }
+  if (nav.offN >= 3 && !navBusy && Date.now() - nav.lastReq > 12000) {  routeTo(nav.dest, { quiet: true }); return; }
   const rem = Math.max(0, nav.total - nav.s);
   if (rem < 30 && nav.offN === 0) { const t0 = nav.start; say("Varış yerine ulaştınız."); endNav(true); showArrive(t0); return; }
   // sıradaki manevra
@@ -1535,7 +1535,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.35"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.36"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
