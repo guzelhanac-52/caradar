@@ -1,8 +1,8 @@
 // Caradar service worker: uygulama kabuğu önbellekte, harita karoları gezdikçe önbelleğe alınır (çevrimdışı yardım).
-const APP = "cr-app-v36", TILES = "cr-tiles-v1", MAX_TILES = 4000;
+const APP = "cr-app-v37", TILES = "cr-tiles-v1", VOICE = "cr-voice-v1", MAX_TILES = 4000;
 const SHELL = ["./", "index.html", "style.css", "app.js", "vendor/leaflet.js", "vendor/leaflet.css", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/signs/yaya.png", "icons/signs/kasis.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
-self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== APP && k !== TILES).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== APP && k !== TILES && k !== VOICE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 let trimming = false;
 async function trim() {
   if (trimming) return; trimming = true;
@@ -18,6 +18,11 @@ self.addEventListener("fetch", e => {
       try { const r = await fetch(e.request); if (r.ok) { c.put(e.request, r.clone()); if (Math.random() < 0.05) trim(); } return r; }
       catch (err) { return hit || Response.error(); }
     }));
+    return;
+  }
+  if (u.origin === location.origin && u.pathname.includes("/voice/")) {
+    // kayıtlı ses parçaları: bir kere indirilir, sonra hep önbellekten (çevrimdışı)
+    e.respondWith(caches.open(VOICE).then(async c => (await c.match(e.request)) || fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; })));
     return;
   }
   if (u.origin === location.origin) {

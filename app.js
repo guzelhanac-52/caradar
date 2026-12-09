@@ -154,7 +154,7 @@ function icOf(c) {
 const userTypes = () => Object.keys(BT).concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
 
 /* ---------- durum ---------- */
-const DEF_SET = { voice: "", rate: 1.02, limsg: true, theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, prov: true, sound: false, simV: 50, up: "hdg", tilt: false };
+const DEF_SET = { vmode: "rec", voice: "", rate: 1.02, limsg: true, theme: "auto", tol: 6, osm: true, sig: true, bump: true, lanes: true, prov: true, sound: false, simV: 50, up: "hdg", tilt: false };
 let set = Object.assign({}, DEF_SET, store.get("set", {}));
 // Eğik görünüm iPhone'da haritayla rota çizgisini kaydırıyor ve altta siyah boşluk bırakıyordu: bir kereliğine kapatılır
 if (!store.get("tiltOff1", false)) { set.tilt = false; store.set("set", set); store.set("tiltOff1", true); }
@@ -602,7 +602,8 @@ function speakFor(items, f, roadLim) {
       let s = r + (sg && signSpeech(sg) ? "yön tabelası: " + signSpeech(sg) : name) + ".";
       if (it.c.lim) s += ` Hız sınırı ${it.c.lim}.`;
       // hız aşımı sesli söylenmez (şimdilik)
-      say(s.charAt(0).toUpperCase() + s.slice(1));
+      const ik = ITEMK[it.c.t];
+      speak(ik && !ty.custom ? [it.d > 60 ? distKey("i", it.d) : null, ik, it.c.lim ? limKey(it.c.lim) : null] : [], s.charAt(0).toUpperCase() + s.slice(1));
     });
   }
   const now = Date.now(); for (const [k, t] of spoken) if (now - t > 4 * 60 * 1000) spoken.delete(k);
@@ -627,7 +628,7 @@ async function provCheck(f) {
         if (!r.ok) throw new Error("HTTP " + r.status);
         const a = ((await r.json()).elements || [])[0]; if (!a || !a.tags) return;
         const name = (a.tags["name:tr"] || a.tags.name || "").replace(/\s+(İli|ili)$/, "").trim(); if (!name) return;
-        if (prov && prov !== name) { provShow = { name, o: odo }; say(`${name} il sınırı.`); }
+        if (prov && prov !== name) { provShow = { name, o: odo }; speak(["prov"], `${name} il sınırı.`); }
         prov = name; store.set("prov", prov); return;
       } catch (e) { console.warn("il", e); }
     }
@@ -647,11 +648,11 @@ function corridor(f) {
   for (const p of points) {
     if (p.t === "avgA" && !corr && dist(f.lat, f.lon, p.lat, p.lon) < 40 && dirOk(p, f) && !(corrDone && corrDone.id === p.id && odoT - corrDone.at < 120)) {
       corr = { id: p.id, lim: p.lim || 0, o0: odo, t0: odoT }; corrDone = null;
-      say(`Ortalama hız denetimi başladı${p.lim ? ", sınır " + p.lim : ""}.`);
+      speak(["avgstart", p.lim ? limKey(p.lim) : null], `Ortalama hız denetimi başladı${p.lim ? ", sınır " + p.lim : ""}.`);
     } else if (p.t === "avgB" && corr && odo - corr.o0 > 200 && dist(f.lat, f.lon, p.lat, p.lon) < 45 && dirOk(p, f)) {
       const avg = (odo - corr.o0) / Math.max(1, odoT - corr.t0) * 3.6;
       corrDone = { id: corr.id, lim: corr.lim, avg, len: odo - corr.o0, at: odoT }; corr = null;
-      say(`Ortalama hız denetimi bitti. Ortalaman ${Math.round(avg)}.`);
+      speak(["avgend"], `Ortalama hız denetimi bitti. Ortalaman ${Math.round(avg)}.`);
     }
   }
   if (corr && (odo - corr.o0 > 80000 || odoT - corr.t0 > 5400)) corr = null;
@@ -693,6 +694,49 @@ function say(text, force) {
     const v = pickVoice(); if (v) u.voice = v;
     speechSynthesis.speak(u);
   } catch (e) { }
+}
+/* ---------- kayıtlı kadın sesi (voice/*.mp3) ----------
+   Sabit cümle parçaları bir kere indirilir (çevrimdışı çalışır) ve art arda çalınır: "300 metre ileride" + "radar" + "hız sınırı 50".
+   Kaydı olmayan parçalar (yer/yol adları) söylenmez. */
+const VDIST = [2000, 1000, 800, 600, 500, 400, 350, 300, 250, 200, 150, 100, 50];
+const VLIM = [20, 30, 40, 50, 60, 70, 80, 82, 90, 100, 110, 120, 130, 140];
+const VKEYS = [...VDIST.map(d => "i" + d), ...VDIST.map(d => "s" + d), ..."radar seyyar edsRed avgA avgB polis isikU yaya kasis cukur viraj okul kaza yon isik limsg".split(" "), ...VLIM.map(n => "l" + n), ..."left right slight_left slight_right sharp_left sharp_right straight uturn rb rb1 rb2 rb3 rb4 rbx onr onl offr offl forkr forkl merge arrsoon then ready arrived soundon avgstart avgend prov".split(" ")];
+const vbuf = {}; let vloading = null, vqueue = Promise.resolve(), vEnd = 0;
+function loadVoice() {
+  if (vloading) return vloading;
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return Promise.resolve(); }
+  vloading = Promise.all(VKEYS.map(k => fetch("voice/" + k + ".mp3").then(r => r.ok ? r.arrayBuffer() : null)
+    .then(b => b && new Promise(res => audio.decodeAudioData(b, x => { vbuf[k] = x; res(); }, () => res()))).catch(() => { })));
+  return vloading;
+}
+const distKey = (pre, d) => pre + VDIST.reduce((a, b) => Math.abs(b - d) < Math.abs(a - d) ? b : a);
+const limKey = n => VLIM.includes(+n) ? "l" + n : null;
+const ITEMK = { radar: "radar", osmcam: "radar", seyyar: "seyyar", edsRed: "edsRed", avgA: "avgA", avgB: "avgB", polis: "polis", isikU: "isikU", yaya: "yaya", kasis: "kasis", osmbump: "kasis", cukur: "cukur", viraj: "viraj", okul: "okul", kaza: "kaza", yon: "yon", isik: "isik", limsg: "limsg", hizsin: "limsg" };
+function stepKey(st) {
+  const m = st.mod || "", L = /left/.test(m);
+  switch (st.type) {
+    case "arrive": return "arrsoon";
+    case "roundabout": case "rotary": return st.exit >= 1 && st.exit <= 4 ? "rb" + st.exit : "rb";
+    case "exit roundabout": case "exit rotary": return "rbx";
+    case "on ramp": return L ? "onl" : "onr";
+    case "off ramp": return L ? "offl" : "offr";
+    case "fork": return L ? "forkl" : "forkr";
+    case "merge": return "merge";
+  }
+  return { left: "left", right: "right", "slight left": "slight_left", "slight right": "slight_right", "sharp left": "sharp_left", "sharp right": "sharp_right", uturn: "uturn" }[m] || "straight";
+}
+// keys: kayıtlı parçalar; text: telefonun sesiyle okunacak tam cümle (kayıtlı ses kapalıysa ya da parça eksikse)
+function speak(keys, text, force) {
+  if (!set.sound && !force) return;
+  keys = keys.filter(Boolean);
+  if (set.vmode !== "rec" || !keys.length) { say(text, force); return; }
+  vqueue = vqueue.then(() => loadVoice()).then(() => {
+    if (keys.some(k => !vbuf[k])) { say(text, force); return; }
+    try { audio.resume(); } catch (e) { }
+    let t = Math.max(audio.currentTime + 0.05, vEnd);
+    for (const k of keys) { const src = audio.createBufferSource(); src.buffer = vbuf[k]; src.connect(audio.destination); src.start(t); t += vbuf[k].duration + 0.06; }
+    vEnd = t + 0.25;
+  });
 }
 function fillVoices() {
   const el = $("iVoice"); if (!el) return;
@@ -1028,7 +1072,7 @@ async function routeTo(dest, opt = {}) {
     const j = await r.json();
     if (j.code !== "Ok" || !j.routes || !j.routes.length) throw new Error(j.message || j.code || "rota yok");
     buildNav(j.routes[0], dest);
-    if (!opt.quiet) say(`Rota hazır. ${navKm(nav.total)}, yaklaşık ${navMin(nav.dur)}.`); 
+    if (!opt.quiet) speak(["ready"], `Rota hazır. ${navKm(nav.total)}, yaklaşık ${navMin(nav.dur)}.`); 
     store.set("dest", dest);
     if (!opt.quiet) { toast(`Rota: ${fmtD(nav.total)}, ${navMin(nav.dur)}.`); setFollow(true); }
   } catch (e) {
@@ -1108,7 +1152,7 @@ function navUpdate(f) {
   if (p.d > 45 && (f.acc || 0) < 60) nav.offN++; else { nav.offN = 0; if (p.s >= nav.s - 30) { nav.s = p.s; nav.idx = p.i; splitRoute(); } }
   if (nav.offN >= 3 && !navBusy && Date.now() - nav.lastReq > 12000) {  routeTo(nav.dest, { quiet: true }); return; }
   const rem = Math.max(0, nav.total - nav.s);
-  if (rem < 30 && nav.offN === 0) { const t0 = nav.start; say("Varış yerine ulaştınız."); endNav(true); showArrive(t0); return; }
+  if (rem < 30 && nav.offN === 0) { const t0 = nav.start; speak(["arrived"], "Varış yerine ulaştınız."); endNav(true); showArrive(t0); return; }
   // sıradaki manevra
   let ni = nav.steps.findIndex(st => st.s > nav.s + 3 && !silentStep(st));
   const st = ni >= 0 ? nav.steps[ni] : null;
@@ -1117,8 +1161,8 @@ function navUpdate(f) {
     const nx = nav.steps.slice(ni + 1).find(x => !silentStep(x));
     const road = st.name || st.ref;
     const arr = st.type === "arrive";
-    if (d <= far && d > near * 1.6 && !spoken.has("nav:f" + ni)) { spoken.set("nav:f" + ni, Date.now()); say(`${navKm(Math.round(d / 50) * 50)} sonra ${arr ? "varış noktanızdasınız" : lcf(sayForm(stepText(st)))}${!arr ? toWhere(st, road) : ""}.`); }
-    if (d <= near && !arr && !spoken.has("nav:n" + ni)) { spoken.set("nav:n" + ni, Date.now()); spoken.set("nav:f" + ni, Date.now()); say(sayForm(stepText(st)) + toWhere(st, "") + (nx && nx.type !== "arrive" && nx.s - st.s < 120 ? `, ardından ${lcf(sayForm(stepText(nx)))}` : "") + "."); }
+    if (d <= far && d > near * 1.6 && !spoken.has("nav:f" + ni)) { spoken.set("nav:f" + ni, Date.now()); speak([distKey("s", d), arr ? "arrsoon" : stepKey(st)], `${navKm(Math.round(d / 50) * 50)} sonra ${arr ? "varış noktanızdasınız" : lcf(sayForm(stepText(st)))}${!arr ? toWhere(st, road) : ""}.`); }
+    if (d <= near && !arr && !spoken.has("nav:n" + ni)) { spoken.set("nav:n" + ni, Date.now()); spoken.set("nav:f" + ni, Date.now()); speak([stepKey(st), ...(nx && nx.type !== "arrive" && nx.s - st.s < 120 ? ["then", stepKey(nx)] : [])], sayForm(stepText(st)) + toWhere(st, "") + (nx && nx.type !== "arrive" && nx.s - st.s < 120 ? `, ardından ${lcf(sayForm(stepText(nx)))}` : "") + "."); }
   }
   nav.next = st;
   const left = nav.dur * rem / nav.total, eta = new Date(Date.now() + left * 1000);
@@ -1356,6 +1400,8 @@ function openMenu() {
   for (const b of $("segTheme").children) b.setAttribute("aria-pressed", b.dataset.v === set.theme);
   for (const b of $("segSim").children) b.setAttribute("aria-pressed", +b.dataset.v === set.simV);
   for (const b of $("segUp").children) b.setAttribute("aria-pressed", b.dataset.v === set.up);
+  for (const b of $("segVmode").children) b.setAttribute("aria-pressed", b.dataset.v === set.vmode);
+  $("sysVoice").hidden = set.vmode === "rec";
   for (const b of $("segRate").children) b.setAttribute("aria-pressed", Math.abs(+b.dataset.v - (set.rate || 1.02)) < 0.01);
   fillVoices();
   $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oBump").checked = set.bump; $("oLimsg").checked = set.limsg; $("oLanes").checked = set.lanes; $("oProv").checked = set.prov;
@@ -1366,7 +1412,8 @@ $("segTheme").onclick = e => { const b = e.target.closest("button"); if (!b) ret
 $("segSim").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.simV = +b.dataset.v; saveSet(); if (simRun) { simRun.v = set.simV; renderStatus(); } openMenu(); };
 $("segRate").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.rate = +b.dataset.v; saveSet(); openMenu(); say("300 metre ileride radar. Hız sınırı 82.", true); };
 $("iVoice").onchange = e => { set.voice = e.target.value; saveSet(); say("Merhaba, sesli uyarılar bu sesle okunacak.", true); };
-$("voiceTest").onclick = () => { unlockAudio(); say("200 metre sonra sola dönün, İstanbul yönüne.", true); };
+$("voiceTest").onclick = () => { unlockAudio(); speak(["s200", "left"], "200 metre sonra sola dönün, İstanbul yönüne.", true); };
+$("segVmode").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.vmode = b.dataset.v; saveSet(); openMenu(); unlockAudio(); speak(["i300", "radar", "l50"], "300 metre ileride radar. Hız sınırı 50.", true); };
 $("segUp").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.up = b.dataset.v; saveSet(); applyUp(); if (follow && posView) followTo(posView); openMenu(); };
 
 $("oProv").onchange = e => { set.prov = e.target.checked; saveSet(); };
@@ -1509,7 +1556,7 @@ $("bAdd").onclick = () => setAddPop($("addPop").hidden);
 $("mList").onclick = () => { $("sMenu").hidden = true; openList(); };
 $("bMenu").onclick = openMenu;
 function setSound(v) { set.sound = v; saveSet(); $("bSound").setAttribute("aria-pressed", v); }
-$("bSound").onclick = () => { unlockAudio(); setSound(!set.sound); if (set.sound) say("Sesli uyarılar açık."); };
+$("bSound").onclick = () => { unlockAudio(); setSound(!set.sound); if (set.sound) { loadVoice(); speak(["soundon"], "Sesli uyarılar açık."); } };
 setSound(set.sound);
 
 /* ---------- bildirim ---------- */
@@ -1535,7 +1582,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.36"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.37"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
@@ -1547,5 +1594,5 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   let reloaded = false, hadCtl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadCtl && !reloaded) { reloaded = true; location.reload(); } });
 }
-window.YR = { limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
+window.YR = { vbuf, limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
 }
