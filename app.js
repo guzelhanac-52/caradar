@@ -1259,7 +1259,7 @@ setSound(set.sound);
 /* ---------- bildirim ---------- */
 let toastEl = null, toastT = null;
 function toast(msg, a1, f1, a2, f2) {
-  if (!toastEl) { toastEl = document.createElement("div"); toastEl.className = "card"; toastEl.setAttribute("role", "status"); Object.assign(toastEl.style, { position: "fixed", left: "50%", transform: "translateX(-50%)", bottom: "calc(var(--dock-h,150px) + 16px)", zIndex: 850, padding: "10px 12px", display: "flex", gap: "10px", alignItems: "center", width: "max-content", maxWidth: "min(92vw,440px)", flexWrap: "wrap", justifyContent: "flex-end", fontSize: "15px" }); document.body.appendChild(toastEl); }
+  if (!toastEl) { toastEl = document.createElement("div"); toastEl.className = "card"; toastEl.setAttribute("role", "status"); Object.assign(toastEl.style, { position: "fixed", left: "50%", transform: "translateX(-50%)", bottom: "calc(var(--dock-h,150px) + 16px - var(--gap,0px))", zIndex: 850, padding: "10px 12px", display: "flex", gap: "10px", alignItems: "center", width: "max-content", maxWidth: "min(92vw,440px)", flexWrap: "wrap", justifyContent: "flex-end", fontSize: "15px" }); document.body.appendChild(toastEl); }
   toastEl.innerHTML = `<span style="flex:1 1 ${a2 ? "100%" : "180px"}">${esc(msg)}</span>`;
   for (const [a, f] of [[a1, f1], [a2, f2]]) if (a) { const b = document.createElement("button"); b.className = "btn"; b.textContent = a; b.onclick = () => { toastEl.hidden = true; f(); }; toastEl.appendChild(b); }
   toastEl.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { toastEl.hidden = true; }, a1 ? 6000 : 3500);
@@ -1268,8 +1268,17 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
+// iPhone ana ekran uygulamasında (saydam durum çubuğu) sayfa, durum çubuğu kadar kısa hesaplanır ve altta
+// boş şerit kalır. Eksik yükseklik ölçülür; harita ve alttaki düğmeler o kadar aşağı uzatılır.
+function fixIosGap() {
+  let gap = 0;
+  if (navigator.standalone) { const full = matchMedia("(orientation: portrait)").matches ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height); gap = Math.max(0, Math.min(120, full - innerHeight)); }
+  document.documentElement.style.setProperty("--gap", gap + "px");
+  map.invalidateSize({ pan: false });
+}
+fixIosGap(); addEventListener("resize", () => setTimeout(fixIosGap, 100)); addEventListener("orientationchange", () => setTimeout(fixIosGap, 300));
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.19"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.20"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 $("ver").textContent = VERSION;
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
 renderStatus();
