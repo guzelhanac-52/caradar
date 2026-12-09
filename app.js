@@ -600,6 +600,8 @@ function speakFor(items, f, roadLim) {
       if (it.c.lim) s += ` Hız sınırı ${it.c.lim}.`;
       // hız aşımı sesli söylenmez (şimdilik)
       const ik = ITEMK[it.c.t];
+      // kasis: "Dikkat, kasis var." (kayıt voice/kasisvar.mp3 yoksa eski "… ileride kasis" kaydı çalar)
+      if (ik === "kasis") { speak(vbuf.kasisvar ? ["kasisvar"] : [it.d > 60 ? distKey("i", it.d) : null, "kasis"], "Dikkat, kasis var."); return; }
       speak(ik && !ty.custom ? [it.d > 60 ? distKey("i", it.d) : null, ik, it.c.lim ? limKey(it.c.lim) : null] : [], s.charAt(0).toUpperCase() + s.slice(1));
     });
   }
@@ -697,7 +699,7 @@ function say(text, force) {
    Kaydı olmayan parçalar (yer/yol adları) söylenmez. */
 const VDIST = [2000, 1000, 800, 600, 500, 400, 350, 300, 250, 200, 150, 100, 50];
 const VLIM = [20, 30, 40, 50, 60, 70, 80, 82, 90, 100, 110, 120, 130, 140];
-const VKEYS = [...VDIST.map(d => "i" + d), ...VDIST.map(d => "s" + d), ..."radar seyyar edsRed avgA avgB polis isikU yaya kasis cukur viraj okul kaza yon isik limsg".split(" "), ...VLIM.map(n => "l" + n), ..."left right slight_left slight_right sharp_left sharp_right straight uturn rb rb1 rb2 rb3 rb4 rbx onr onl offr offl forkr forkl merge arrsoon then ready arrived soundon avgstart avgend prov".split(" ")];
+const VKEYS = [...VDIST.map(d => "i" + d), ...VDIST.map(d => "s" + d), ..."radar seyyar edsRed avgA avgB polis isikU yaya kasis kasisvar cukur viraj okul kaza yon isik limsg".split(" "), ...VLIM.map(n => "l" + n), ..."left right slight_left slight_right sharp_left sharp_right straight uturn rb rb1 rb2 rb3 rb4 rbx onr onl offr offl forkr forkl merge arrsoon then ready arrived soundon avgstart avgend prov".split(" ")];
 const vbuf = {}; let vloading = null, vqueue = Promise.resolve(), vEnd = 0;
 function loadVoice() {
   if (vloading) return vloading;
@@ -1580,7 +1582,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.40"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.41"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
