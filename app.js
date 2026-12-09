@@ -695,7 +695,8 @@ function camFrame(force, dt) {
   const zc = map.getZoom(), z = Math.abs(camZ - zc) < 0.01 ? camZ : zc + (camZ - zc) * (1 - Math.exp(-dt / 0.6));
   let c = L.latLng(disp.lat, disp.lon);
   if (moving) {
-    const sz = map.getSize(), mpp = 156543.03 * Math.cos(disp.lat * D2R) / Math.pow(2, z), off = Math.min(sz.x, sz.y) * (map.getPitch && map.getPitch() > 5 ? 0.26 : 0.22) * mpp, h = disp.camH ?? disp.hdg;
+    // harita kutusu ekranın altından taşar (eğik görünümde alt kenar boş kalmasın diye); ok yine ekranın aynı yerinde dursun
+    const sz = map.getSize(), ext = sz.y - innerHeight, mpp = 156543.03 * Math.cos(disp.lat * D2R) / Math.pow(2, z), off = (Math.min(sz.x, innerHeight) * (map.getPitch && map.getPitch() > 5 ? 0.26 : 0.22) - ext / 2) * mpp, h = disp.camH ?? disp.hdg;
     c = L.latLng(disp.lat + Math.cos(h * D2R) * off / 110540, disp.lon + Math.sin(h * D2R) * off / (111320 * Math.cos(disp.lat * D2R)));
   }
   const cur = map.getCenter();
@@ -1278,7 +1279,7 @@ function fixIosGap() {
 }
 fixIosGap(); addEventListener("resize", () => setTimeout(fixIosGap, 100)); addEventListener("orientationchange", () => setTimeout(fixIosGap, 300));
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.20"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.21"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 $("ver").textContent = VERSION;
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
 renderStatus();

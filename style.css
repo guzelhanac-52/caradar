@@ -5,7 +5,7 @@
   --warn:#f3b13a;--bad:#ef4d4f;--ok:#3fbf7f;--blue:#1d5bb8;--green:#0f7a46;
   --f-ui:"Barlow",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --f-num:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
-  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);
+  --st:env(safe-area-inset-top,0px);--mapx:160px;--sb:env(safe-area-inset-bottom,0px);
   --sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);
   color-scheme:dark;
 }
@@ -17,10 +17,10 @@ button{cursor:pointer}
 [hidden]{display:none!important}
 svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 
-#map{position:fixed;inset:0;bottom:calc(0px - var(--gap,0px));background:#d9d4cc}
+#map{position:fixed;inset:0;bottom:calc(0px - var(--mapx) - var(--gap,0px));background:#d9d4cc}
 body.night #map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.9) saturate(.7)}
 body.night #map{background:#1b1f22}
-.leaflet-control-attribution{font-size:10px!important;margin-bottom:calc(var(--dock-h,96px) + 2px)!important}
+.leaflet-control-attribution{font-size:10px!important;margin-bottom:calc(var(--dock-h,96px) + var(--mapx) + 2px)!important}
 .leaflet-control-zoom{display:none}
 
 /* Üst HUD */
@@ -92,7 +92,7 @@ body.night #map{background:#1b1f22}
 .status.bad{color:var(--bad)}
 
 /* Ekleme modu */
-#cross{position:fixed;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;z-index:550;pointer-events:none}
+#cross{position:fixed;left:50%;top:calc(50% + (var(--mapx) + var(--gap,0px)) / 2);width:44px;height:44px;margin:-22px 0 0 -22px;z-index:550;pointer-events:none}
 #cross svg{width:44px;height:44px}
 #pickbar{position:fixed;left:0;right:0;top:calc(var(--st) + 10px);z-index:650;display:flex;justify-content:center;padding:0 10px;pointer-events:none}
 #pickbar .card{pointer-events:auto;padding:10px 12px;display:flex;gap:10px;align-items:center;max-width:560px;width:100%}
