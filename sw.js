@@ -1,5 +1,5 @@
 // Caradar service worker: uygulama kabuğu önbellekte, harita karoları gezdikçe önbelleğe alınır (çevrimdışı yardım).
-const APP = "cr-app-v30", TILES = "cr-tiles-v1", MAX_TILES = 4000;
+const APP = "cr-app-v31", TILES = "cr-tiles-v1", MAX_TILES = 4000;
 const SHELL = ["./", "index.html", "style.css", "app.js", "vendor/leaflet.js", "vendor/leaflet.css", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/signs/yaya.png", "icons/signs/kasis.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== APP && k !== TILES).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

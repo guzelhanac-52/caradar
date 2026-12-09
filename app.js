@@ -106,7 +106,8 @@ const BT = {
   viraj: { ad: "Tehlikeli viraj", kisa: "Viraj", ic: IC.viraj, range: 450, lim: true },
   okul: { ad: "Okul geçidi", kisa: "Okul", ic: IC.okul, range: 450, lim: true },
   kaza: { ad: "Tehlike", ic: IC.kaza, range: 450 },
-  yon: { ad: "Yön tabelası", ses: "yön tabelası", ic: IC.yon, range: 500 }
+  yon: { ad: "Yön tabelası", ses: "yön tabelası", ic: IC.yon, range: 500 },
+  hizsin: { ad: "Hız sınırı levhası", kisa: "Hız sınırı", ses: "hız sınırı", ic: limIcon("?"), range: 200, lim: true }
 };
 const OSMT = {
   osmcam: { ad: "Radar (OSM)", ses: "radar", ic: IC.osmRadar, range: 900, say: [600, 250], hot: 400, cam: 1 },
@@ -146,7 +147,7 @@ function icOf(c) {
   const ty = T[c.t]; if (!ty) return IC.kaza;
   if ((c.t === "avgA" || c.t === "avgB") && !ty.custom) return avgIcon(limOf(c), c.t === "avgB");
   if ((c.t === "radar" || c.t === "seyyar") && !ty.custom && c.lim) return radarIcon(c.lim);
-  if (c.t === "limsg") return limIcon(c.lim);
+  if (c.t === "limsg" || (c.t === "hizsin" && !ty.custom && limOf(c))) return limIcon(c.t === "limsg" ? c.lim : limOf(c));
   const sg = c.sign || (c.p && c.p.sign); if (c.t === "yon" && !ty.custom && sg) return signMini(sg);
   return ty.ic;
 }
@@ -442,27 +443,35 @@ function alongFrom(g, k, step, m) { // g[k]'den step yönünde m metre ilerideki
   }
   return null;
 }
+function estLim(w, dir) {
+  const t = w.t; let l = wayLim(w, dir) ?? parseMax(t["zone:maxspeed"]);
+  if (l == null) { l = DEF[t.highway] ?? 50; if (t.highway === "trunk" && t.oneway === "yes") l = 110; }
+  return l;
+}
 function buildLimSigns() {
   const out = [], seen = new Set();
   for (const [nid, list] of nodeWays) {
-    if (list.length < 2 || list.length > 4) continue;
+    if (list.length < 2 || list.length > 5) continue;
     for (const ai of list) for (const bi of list) {
       if (ai === bi) continue;
       const A = ways[ai], B = ways[bi];
-      if (!A.t.highway || !B.t.highway) continue;
+      if (!A.t.highway || !B.t.highway || A.g.length < 2 || B.g.length < 2) continue;
       const ia = A.n.indexOf(nid), ib = B.n.indexOf(nid);
-      // A düğüme ucundan varıyor, B düğümden ucundan çıkıyor
-      const aDir = ia === A.n.length - 1 ? 1 : ia === 0 ? -1 : 0, bDir = ib === 0 ? 1 : ib === B.n.length - 1 ? -1 : 0;
-      if (!aDir || !bDir || !canGo(A, aDir) || !canGo(B, bDir)) continue;
-      if (A.g.length < 2 || B.g.length < 2) continue;
-      const la = wayLim(A, aDir), lb = wayLim(B, bDir);
-      if (la == null || lb == null || la === lb) continue;
-      const pa = A.g[ia - aDir], pn = A.g[ia], pb = B.g[ib + bDir];
-      const inB = brg(pa[0], pa[1], pn[0], pn[1]), outB = brg(pn[0], pn[1], pb[0], pb[1]);
-      if (Math.abs(adiff(inB, outB)) > 35) continue; // düz devam değil: kavşaktan dönüş
-      const sp = alongFrom(B.g, ib, bDir, 15); if (!sp) continue;
-      const key = bi + ":" + bDir; if (seen.has(key)) continue; seen.add(key);
-      out.push({ key: "L" + B.id + (bDir > 0 ? "f" : "b"), lat: +sp[0].toFixed(6), lon: +sp[1].toFixed(6), lim: lb, dir: Math.round(outB) });
+      // A düğümde bitiyor (o yönde gidilerek varılıyor)
+      const aDir = ia === A.n.length - 1 ? 1 : ia === 0 ? -1 : 0;
+      if (!aDir || !canGo(A, aDir)) continue;
+      const pa = A.g[ia - aDir], pn = A.g[ia], inB = brg(pa[0], pa[1], pn[0], pn[1]);
+      // B düğümden çıkıyor: ucundan ya da ortasından (bağlantı yolunun otoyola katılması gibi)
+      for (const bDir of [1, -1]) {
+        if (ib + bDir < 0 || ib + bDir >= B.g.length || !canGo(B, bDir)) continue;
+        const lb = wayLim(B, bDir); if (lb == null) continue; // levha yalnız OSM'de yazılı sınır için
+        const la = estLim(A, aDir); if (la === lb) continue;
+        const pb = B.g[ib + bDir], outB = brg(pn[0], pn[1], pb[0], pb[1]);
+        if (Math.abs(adiff(inB, outB)) > 40) continue; // düz devam / katılma değil: kavşaktan dönüş
+        const sp = alongFrom(B.g, ib, bDir, 15); if (!sp) continue;
+        const key = "L" + B.id + ":" + nid + (bDir > 0 ? "f" : "b"); if (seen.has(key)) continue; seen.add(key);
+        out.push({ key, lat: +sp[0].toFixed(6), lon: +sp[1].toFixed(6), lim: lb, dir: Math.round(outB) });
+      }
     }
   }
   limSigns = out;
@@ -525,6 +534,23 @@ function roadInfo(m) {
   const tl = t["turn:lanes:" + side] || (t.oneway === "yes" ? t["turn:lanes"] : null) || null;
   const lanes = +(t["lanes:" + side] || (t.oneway === "yes" ? t.lanes : 0) || 0) || (tl ? tl.split("|").length : 0);
   return { lim, est, name: t.name || "", ref: t.ref || "", tl, lanes, total: +t.lanes || 0, ow: t.oneway === "yes", hw: t.highway, tunnel: !!t.tunnel && t.tunnel !== "no", bridge: !!t.bridge && t.bridge !== "no" };
+}
+
+/* ---------- kendi hız sınırı levhaların ----------
+   Levhanın yanından (bu yönde) geçince, aynı yolda kaldıkça hız sınırı levhadaki olur. */
+let userLim = null;
+const roadKey = R => R ? (R.ref || R.name || "#" + (curMatch ? ways[curMatch.wi].id : "")) : "";
+function applyUserLim(f, R) {
+  for (const p of points) {
+    if (p.t !== "hizsin" || !p.lim) continue;
+    if (userLim && userLim.id === p.id) continue;
+    if (dist(f.lat, f.lon, p.lat, p.lon) < 25 && (p.dir == null || f.hdg == null || Math.abs(adiff(f.hdg, p.dir)) < 50)) {
+      userLim = { id: p.id, lim: +p.lim, key: roadKey(R), o: odo }; break;
+    }
+  }
+  if (userLim && (odo - userLim.o > 20000 || (R && roadKey(R) !== userLim.key && odo - userLim.o > 60))) userLim = null;
+  if (userLim && R) return Object.assign({}, R, { lim: userLim.lim, est: false });
+  return R;
 }
 
 /* ---------- uyarı motoru ---------- */
@@ -687,7 +713,8 @@ function onFix(f) {
 
   if (!wayCenter || dist(f.lat, f.lon, wayCenter[0], wayCenter[1]) > 1500) loadArea(f.lat, f.lon);
   curMatch = matchRoad(f.lat, f.lon, f.spd > 2 ? f.hdg : null);
-  const R = curMatch ? roadInfo(curMatch) : null;
+  let R = curMatch ? roadInfo(curMatch) : null;
+  R = applyUserLim(f, R);
   // Ekranda ve uyarılarda yola yapıştırılmış konum kullanılır; yol yoksa ham GPS.
   const v = curMatch ? Object.assign({}, f, { lat: curMatch.lat, lon: curMatch.lon, hdg: f.spd > 2 || f.hdg == null ? curMatch.bb : f.hdg, snap: true }) : f;
   posView = v;
@@ -869,13 +896,13 @@ function renderHud(f, R, items) {
     top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
   } else if (bg) {
     const sub = [bg.c.note || "", bg.c.t === "osmcam" ? "OpenStreetMap" : "", bg.c.t === "avgA" && bg.c.lim ? "Sınır " + bg.c.lim : ""].filter(Boolean).join(" · ");
-    html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${icOf(bg.c)}</div>${bg.c.lim && !/^(avg|radar$|seyyar$|limsg$)/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtW(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
+    html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${icOf(bg.c)}</div>${bg.c.lim && !/^(avg|radar$|seyyar$|limsg$|hizsin$)/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtW(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
     top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
   } else top = top.slice(0, nav ? 2 : 3);
   if (!nav) top = [];
   html += top.map((it, i) => { if (it.small) i = 1;
     const hot = it.ty.hot && it.d < it.ty.hot;
-    const sub = [it.c.lim && it.c.t !== "limsg" ? `Sınır ${it.c.lim}` : "", it.c.note || "", it.c.t === "osmcam" ? "OpenStreetMap" : "", ""].filter(Boolean).join(" · ");
+    const sub = [it.c.lim && !/^(limsg|hizsin)$/.test(it.c.t) ? `Sınır ${it.c.lim}` : "", it.c.note || "", it.c.t === "osmcam" ? "OpenStreetMap" : "", ""].filter(Boolean).join(" · ");
     return `<div class="card nx${i ? " sm" : ""}${hot ? " hot" : ""}${it.ty.cam ? " cam" : ""}"><div class="ic">${icOf(it.c)}</div><div><b>${esc(it.ty.ad)}</b>${sub && !i ? `<small>${esc(sub)}</small>` : ""}</div><div class="d">${fmtW(it.d)}</div></div>`;
   }).join("");
   if (set.lanes && R && R.tl) html += `<div class="card lanes" aria-label="Şeritler">${R.tl.split("|").slice(0, 7).map(t => `<div class="lane">${arrow(t)}</div>`).join("")}</div>`;
@@ -1383,7 +1410,7 @@ function setAddPop(open) {
 }
 const pickPlace = t => startPick("Haritayı kaydır, artı işaretini uyarının yerine getir. (Haritada uzun basmak da olur.)", c => openAdd({ lat: c.lat, lon: c.lng, t }));
 $("addGrid").onclick = e => { const b = e.target.closest("button"); if (!b) return; setAddPop(false); const t = b.dataset.t;
-  if (t === "yon" && pos) { const q = posView || pos; openAdd({ lat: q.lat, lon: q.lon, t }); return; } // tabelanın yazısı girilsin
+  if ((t === "yon" || t === "hizsin") && pos) { const q = posView || pos; openAdd({ lat: q.lat, lon: q.lon, t }); return; } // tabelanın yazısı / sınırı girilsin
   if (pos) quickAdd(t); else pickPlace(t); };
 $("addPick").onclick = () => { setAddPop(false); pickPlace(); };
 $("bAdd").onclick = () => setAddPop($("addPop").hidden);
@@ -1416,7 +1443,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.30"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.31"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
@@ -1428,5 +1455,5 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   let reloaded = false, hadCtl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadCtl && !reloaded) { reloaded = true; location.reload(); } });
 }
-window.YR = { map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
+window.YR = { limSigns: () => limSigns, userLim: () => userLim, points: () => points, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
 }
