@@ -98,14 +98,11 @@ const BT = {
   edsRed: { ad: "EDS kırmızı ışık ihlal kamerası", kisa: "Kırmızı ışık EDS", ses: "kırmızı ışık kamerası", ic: IC.edsRed, range: 500, cam: 1 },
   avgA: { ad: "Ortalama hız tespit başlangıcı", kisa: "Ort. hız başı", ses: "ortalama hız denetimi", ic: IC.avgA, range: 900, lim: true, cam: 1 },
   avgB: { ad: "Ortalama hız tespit sonu", kisa: "Ort. hız sonu", ses: "ortalama hız denetimi sonu", ic: IC.avgB, range: 600 },
-  polis: { ad: "Polis noktası", kisa: "Polis", ses: "polis noktası", ic: IC.polis, range: 900, cam: 1 },
+  polis: { ad: "Polis kontrol noktası", kisa: "Polis kontrol noktası", ses: "polis kontrol noktası", ic: IC.polis, range: 900, cam: 1 },
   isikU: { ad: "Kırmızı ışık", kisa: "Kırmızı ışık", ic: IC.isikU, range: 200 },
   yaya: { ad: "Yaya geçidi", ic: IC.yaya, range: 200 },
   kasis: { ad: "Kasis", ic: IC.kasis, range: 200 },
-  cukur: { ad: "Çukur / bozuk yol", kisa: "Çukur", ses: "çukur", ic: IC.cukur, range: 200 },
-  viraj: { ad: "Tehlikeli viraj", kisa: "Viraj", ic: IC.viraj, range: 450, lim: true },
-  okul: { ad: "Okul geçidi", kisa: "Okul", ic: IC.okul, range: 450, lim: true },
-  kaza: { ad: "Tehlike", ic: IC.kaza, range: 450 },
+  okul: { ad: "Okul geçidi", kisa: "Okul geçidi", ic: IC.okul, range: 450, lim: true },
   yon: { ad: "Yön tabelası", ses: "yön tabelası", ic: IC.yon, range: 500 },
   hizsin: { ad: "Hız sınırı levhası", kisa: "Hız sınırı", ses: "hız sınırı", ic: limIcon("?"), range: 200, lim: true }
 };
@@ -1582,7 +1579,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.37"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.38"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
