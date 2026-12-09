@@ -627,6 +627,7 @@ function speakFor(items, f, roadLim) {
         const txt = `Dikkat, ${gap} metre arayla ${SAYI[n] || n} ${nm} var.`;
         const k = ITEMK[it.c.t];
         if (k === "kasis") speak(["dikkat", "a" + gap, "kasis" + Math.min(n, 5)], txt, false, ["kasisvar"]);
+        else if (k === "isik") speak(["dikkat", "a" + gap, "isik" + Math.min(n, 4)], txt, false, vbuf.isikvar ? ["isikvar"] : [it.d > 60 ? distKey("i", it.d) : null, "isik"].filter(Boolean));
         else speak(k && !ty.custom ? [it.d > 60 ? distKey("i", it.d) : null, k] : [], txt);
         return;
       }
@@ -639,11 +640,11 @@ function speakFor(items, f, roadLim) {
       // hız aşımı sesli söylenmez (şimdilik)
       const ik = ITEMK[it.c.t];
       // İlk uyarı "Dikkat, ileride … var." biçiminde (kasis, radar, polis, seyyar); sonrakiler mesafeli
-      const DV = { kasis: ["kasisvar", "Dikkat, yolda kasis var."], radar: ["radarvar", "Dikkat, ileride sabit radar var."], polis: ["polisvar", "Dikkat, ileride polis kontrol noktası var."], seyyar: ["seyyarvar", "Dikkat, ileride sık uygulanan seyyar radar noktası var."], kazab: ["kazab", "Dikkat, sık kaza yapılan bölge."] }[ik];
+      const DV = { kasis: ["kasisvar", "Dikkat, yolda kasis var."], radar: ["radarvar", "Dikkat, ileride sabit radar var."], polis: ["polisvar", "Dikkat, ileride polis kontrol noktası var."], seyyar: ["seyyarvar", "Dikkat, ileride sık uygulanan seyyar radar noktası var."], kazab: ["kazab", "Dikkat, sık kaza yapılan bölge."], isik: ["isikvar", "Dikkat, ileride trafik ışığı var."] }[ik];
       if (DV && !spoken.has("dv:" + it.c.key) && !ty.custom && !sg) {
         spoken.set("dv:" + it.c.key, Date.now());
         const lk = it.c.lim ? limKey(it.c.lim) : null;
-        speak([DV[0], lk], DV[1] + (it.c.lim ? ` Hız sınırı ${it.c.lim}.` : ""), false, ik === "kazab" ? ["kaza"] : null); return;
+        speak([DV[0], lk], DV[1] + (it.c.lim ? ` Hız sınırı ${it.c.lim}.` : ""), false, ik === "kazab" ? ["kaza"] : ik === "isik" ? [it.d > 60 ? distKey("i", it.d) : null, "isik"].filter(Boolean) : null); return;
       }
       speak(ik && !ty.custom ? [it.d > 60 ? distKey("i", it.d) : null, ik, it.c.lim ? limKey(it.c.lim) : null] : [], s.charAt(0).toUpperCase() + s.slice(1));
     });
@@ -832,9 +833,10 @@ function say(text, force) {
 const VGAP = [10, 20, 30, 40, 50, 100, 150, 200];
 const SAYI = { 2: "iki", 3: "üç", 4: "dört", 5: "beş", 6: "altı", 7: "yedi", 8: "sekiz", 9: "dokuz", 10: "on" };
 const gapRound = g => VGAP.reduce((a, b) => Math.abs(b - g) < Math.abs(a - g) ? b : a);
+const VSUB = { otoyol: "merge" }; // kaydı henüz yoksa yerine çalınacak eski kayıt
 const VDIST = [2000, 1000, 800, 600, 500, 400, 350, 300, 250, 200, 150, 100, 50];
 const VLIM = [20, 30, 40, 50, 60, 70, 80, 82, 90, 100, 110, 120, 130, 140];
-const VKEYS = [...VDIST.map(d => "i" + d), ...VDIST.map(d => "s" + d), ..."radar seyyar edsRed avgA avgB polis isikU yaya kasis kasisvar radarvar polisvar seyyarvar cukur viraj okul kaza kazab yon isik limsg dikkat kasis2 kasis3 kasis4 kasis5 tunel tunelradar soundoff".split(" "), ...VGAP.map(g => "a" + g), ...VLIM.map(n => "l" + n), ..."left right slight_left slight_right sharp_left sharp_right straight uturn rb rb1 rb2 rb3 rb4 rbx onr onl offr offl forkr forkl merge arrsoon then ready arrived soundon avgstart avgend prov".split(" ")];
+const VKEYS = [...VDIST.map(d => "i" + d), ...VDIST.map(d => "s" + d), ..."radar seyyar edsRed avgA avgB polis isikU yaya kasis kasisvar radarvar polisvar seyyarvar cukur viraj okul kaza kazab yon isik limsg dikkat kasis2 kasis3 kasis4 kasis5 tunel tunelradar soundoff isikvar isik2 isik3 isik4 otoyol".split(" "), ...VGAP.map(g => "a" + g), ...VLIM.map(n => "l" + n), ..."left right slight_left slight_right sharp_left sharp_right straight uturn rb rb1 rb2 rb3 rb4 rbx onr onl offr offl forkr forkl merge arrsoon then ready arrived soundon avgstart avgend prov".split(" ")];
 const vbuf = {}; let vloading = null, vqueue = Promise.resolve(), vEnd = 0;
 function loadVoice() {
   if (vloading) return vloading;
@@ -855,7 +857,7 @@ function stepKey(st) {
     case "on ramp": return L ? "onl" : "onr";
     case "off ramp": return L ? "offl" : "offr";
     case "fork": return L ? "forkl" : "forkr";
-    case "merge": return "merge";
+    case "merge": return mwStep(st) ? "otoyol" : "merge";
   }
   return { left: "left", right: "right", "slight left": "slight_left", "slight right": "slight_right", "sharp left": "sharp_left", "sharp right": "sharp_right", uturn: "uturn" }[m] || "straight";
 }
@@ -867,6 +869,7 @@ function speak(keys, text, force, alt) {
   if (set.vmode !== "rec" || !keys.length) { say(text, force); return; }
   vqueue = vqueue.then(() => loadVoice()).then(() => {
     if (keys.some(k => !vbuf[k]) && alt && alt.every(k => vbuf[k])) keys = alt;
+    if (keys.some(k => !vbuf[k] && VSUB[k] && vbuf[VSUB[k]])) keys = keys.map(k => vbuf[k] ? k : VSUB[k] || k);
     if (keys.some(k => !vbuf[k])) { say(text, force); return; }
     // iPhone sessiz moddayken Web Audio susar; "playback" oturumu sessiz modda da çalar
     try { if (navigator.audioSession && navigator.audioSession.type !== "playback") navigator.audioSession.type = "playback"; } catch (e) { }
@@ -1190,10 +1193,19 @@ function stepText(st) {
     case "on ramp": return left ? "Soldaki bağlantı yoluna gir" : "Sağdaki bağlantı yoluna gir";
     case "off ramp": return left ? "Soldan çıkışa gir" : "Sağdan çıkışa gir";
     case "fork": return left ? "Çatalda soldan devam et" : "Çatalda sağdan devam et";
-    case "merge": return "Yola katıl";
+    case "merge": return mwStep(st) ? "Otoyola gir" : "Yola katıl";
     case "continue": case "new name": return d ? cap(d) + " devam et" : m === "uturn" ? "U dönüşü yap" : "Düz devam et";
     default: return m === "uturn" ? "U dönüşü yap" : m === "straight" || !d ? "Düz devam et" : cap(d) + " dön";
   }
+}
+// Katılınan yol otoyol mu? (yol numarası/adı ya da dönüşten hemen sonraki yolun türü)
+function mwStep(st) {
+  if (st._mw != null) return st._mw;
+  if (OTO.test(st.ref + " " + st.name)) return st._mw = true;
+  if (!nav || !ways.length) return false;
+  const p = routePt(Math.min(nav.total, st.s + 60)), h = hwNear(p.lat, p.lon);
+  if (h == null) return false;
+  return st._mw = h === "motorway";
 }
 const stepIcon = st => st.type === "arrive" ? flagIc : /roundabout|rotary/.test(st.type) && !/exit/.test(st.type) ? roundIc : arrow(MODTOK[st.mod] || "through");
 const silentStep = st => st.type === "depart" || ((st.type === "new name" || st.type === "continue") && (!st.mod || st.mod === "straight"));
@@ -1794,7 +1806,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.46"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.47"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
