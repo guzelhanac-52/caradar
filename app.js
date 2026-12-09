@@ -729,6 +729,8 @@ function speak(keys, text, force) {
   if (set.vmode !== "rec" || !keys.length) { say(text, force); return; }
   vqueue = vqueue.then(() => loadVoice()).then(() => {
     if (keys.some(k => !vbuf[k])) { say(text, force); return; }
+    // iPhone sessiz moddayken Web Audio susar; "playback" oturumu sessiz modda da çalar
+    try { if (navigator.audioSession && navigator.audioSession.type !== "playback") navigator.audioSession.type = "playback"; } catch (e) { }
     try { audio.resume(); } catch (e) { }
     let t = Math.max(audio.currentTime + 0.05, vEnd);
     for (const k of keys) { const src = audio.createBufferSource(); src.buffer = vbuf[k]; src.connect(audio.destination); src.start(t); t += vbuf[k].duration + 0.06; }
@@ -751,6 +753,7 @@ function beep() {
   } catch (e) { }
 }
 function unlockAudio() {
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) { }
   try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { }
   try { if ("speechSynthesis" in window) { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } } catch (e) { }
 }
@@ -1577,7 +1580,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.39"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.40"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
