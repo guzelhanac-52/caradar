@@ -17,7 +17,7 @@ button{cursor:pointer}
 [hidden]{display:none!important}
 svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 
-#map{position:fixed;inset:0;bottom:calc(0px - var(--mapx) - var(--gap,0px));background:#d9d4cc}
+#map{position:fixed;left:0;top:0;width:100vw;height:100vh;transform-origin:50% 50%;background:#d9d4cc}
 body.night #map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.9) saturate(.7)}
 body.night #map{background:#1b1f22}
 .leaflet-control-attribution{font-size:10px!important;margin-bottom:calc(var(--dock-h,96px) + var(--mapx) + 2px)!important}
@@ -264,3 +264,9 @@ h3.sub{margin:4px 0 0;font-size:14px;color:var(--muted);font-weight:600}
 .dst.g{background:#0f7a46}.dst.b{background:#163f86}
 .dst em{font-style:normal;background:#fff;color:#111;border-radius:3px;padding:0 4px;font-size:12px}
 .dst i{font-style:normal;background:#f3b13a;color:#111;border-radius:3px;padding:0 4px;font-size:12px}
+
+/* Harita kutusu dönerken tabelalar ve pencereler düz kalsın */
+#map .leaflet-marker-icon:not(.me)>*{transform:rotate(var(--unrot,0deg))}
+#map .leaflet-popup-content-wrapper{transform:rotate(var(--unrot,0deg));transform-origin:50% calc(100% + 20px)}
+#map .leaflet-popup-tip-container{transform:rotate(var(--unrot,0deg));transform-origin:50% 100%}
+#attr{position:fixed;right:max(6px,var(--sr));bottom:calc(var(--dock-h,96px) + 4px);z-index:590;font-size:10px;color:#9fb3c2;background:rgba(0,0,0,.45);padding:1px 5px;border-radius:5px;text-decoration:none}

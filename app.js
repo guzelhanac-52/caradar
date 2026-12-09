@@ -170,8 +170,44 @@ let lastBeep = 0, wakeLock = null, audio = null;
 
 /* ---------- harita ---------- */
 const last = store.get("last", [39.92, 32.85, 13]);
-const map = L.map("map", { rotate: true, bearing: 0, rotateControl: false, touchRotate: false, shiftKeyRotate: false, pitchDrag: false, zoomControl: false, attributionControl: true, zoomSnap: 0.25, tap: true }).setView([last[0], last[1]], last[2] || 13);
-map.attributionControl.setPrefix(false);
+/* Harita döndürme: eklenti yerine haritanın kutusu CSS ile döndürülür. Kutu, ekranın köşegeni kadar büyük bir kare
+   ve ekranın ortasında durur; böylece hangi açıda dönerse dönsün ekranda boşluk kalmaz. Leaflet içeride hep
+   "kuzey yukarı" çalışır (iPhone'da sorunsuz olan mod); dokunma ve sürükleme dönüş açısına göre çevrilir. */
+const mapEl = $("map");
+function sizeMap() {
+  const W = innerWidth, H = innerHeight, D = Math.ceil(Math.hypot(W, H)) + 8;
+  Object.assign(mapEl.style, { width: D + "px", height: D + "px", left: (W - D) / 2 + "px", top: (H - D) / 2 + "px" });
+}
+sizeMap();
+const map = L.map("map", { zoomControl: false, attributionControl: false, zoomSnap: 0.25, tap: true }).setView([last[0], last[1]], last[2] || 13);
+let brgDeg = 0;
+map.getBearing = () => brgDeg;
+map.setBearing = b => { brgDeg = ((b % 360) + 540) % 360 - 180; mapEl.style.transform = brgDeg ? `rotate(${brgDeg}deg)` : ""; mapEl.style.setProperty("--unrot", -brgDeg + "deg"); turnMe(); };
+map.getPitch = () => 0;
+// ekrandaki dokunma noktası → haritanın (dönmemiş) iç koordinatı
+map.mouseEventToContainerPoint = e => {
+  const r = mapEl.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, t = -brgDeg * D2R;
+  const dx = e.clientX - cx, dy = e.clientY - cy;
+  return L.point(mapEl.offsetWidth / 2 + dx * Math.cos(t) - dy * Math.sin(t), mapEl.offsetHeight / 2 + dx * Math.sin(t) + dy * Math.cos(t));
+};
+// harita sürüklenirken parmağın hareketi de dönüş açısına göre çevrilir
+{
+  const dr = map.dragging._draggable;
+  dr._onMove = function (e) {
+    if (!this._enabled) return;
+    if (e.touches && e.touches.length > 1) { this._moved = true; return; }
+    const first = e.touches && e.touches.length === 1 ? e.touches[0] : e;
+    const ox = first.clientX - this._startPoint.x, oy = first.clientY - this._startPoint.y;
+    if (!ox && !oy) return;
+    if (Math.abs(ox) + Math.abs(oy) < this.options.clickTolerance) return;
+    const t = -brgDeg * D2R, offset = L.point(ox * Math.cos(t) - oy * Math.sin(t), ox * Math.sin(t) + oy * Math.cos(t));
+    L.DomEvent.preventDefault(e);
+    if (!this._moved) { this.fire("dragstart"); this._moved = true; L.DomUtil.addClass(document.body, "leaflet-dragging"); this._lastTarget = e.target || e.srcElement; if (this._lastTarget && this._lastTarget.classList) L.DomUtil.addClass(this._lastTarget, "leaflet-drag-target"); }
+    this._newPos = this._startPos.add(offset); this._moving = true; this._lastEvent = e; this._updatePosition();
+  };
+}
+addEventListener("resize", () => setTimeout(() => { sizeMap(); map.invalidateSize(); }, 120));
+
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
 const lyUser = L.layerGroup().addTo(map), lyOsm = L.layerGroup().addTo(map), lySim = L.layerGroup().addTo(map);
 const meIcon = L.divIcon({ className: "me", iconSize: [44, 44], iconAnchor: [22, 22], html: '<svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="#1d5bb8" fill-opacity=".18"/><path d="M22 6 33 36l-11-6-11 6z" fill="#1d5bb8" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>' });
@@ -618,8 +654,8 @@ function onFix(f) {
 }
 let meHdg = null;
 // Ok ekranda (gidiş yönü + harita dönüşü) kadar döner; gidiş yönü modunda hep yukarı bakar
-function turnMe() { const svg = meMk && meMk.getElement() && meMk.getElement().querySelector("svg"); if (svg && meHdg != null) svg.style.transform = `rotate(${meHdg + (map.getBearing ? map.getBearing() : 0)}deg)`; }
-map.on("rotate", turnMe);
+// Ok, harita kutusuyla birlikte döner; içeride yalnız gidiş yönü kadar çevrilir
+function turnMe() { const svg = typeof meMk !== "undefined" && meMk && meMk.getElement() && meMk.getElement().querySelector("svg"); if (svg && meHdg != null) svg.style.transform = `rotate(${meHdg}deg)`; }
 function applyUp() { if (set.up === "north" && map.getBearing() !== 0) map.setBearing(0); }
 // Yakınlık: hızlıyken uzak, yavaşken yakın; rotada dönüşe yaklaşınca yakınlaş, dönüşten çıkınca geri uzaklaş
 function autoZoom(f) {
@@ -634,7 +670,7 @@ function autoZoom(f) {
   return z;
 }
 const TILT = 50;
-function applyTilt(on) { if (!map.setPitch) return; const want = on && set.tilt ? TILT : 0; if (Math.abs(map.getPitch() - want) > 1) map.setPitch(want, { animate: true, duration: 0.6 }); }
+function applyTilt() { } // eğik görünüm kaldırıldı (iPhone'da sorun çıkarıyordu)
 // Kamera hedefi her konumda güncellenir; asıl hareket aşağıdaki akıcı döngüde (kare kare) yapılır
 let camZ = null, camMoving = false, camMoveT = 0;
 function followTo(f) {
@@ -698,16 +734,21 @@ function camFrame(force, dt) {
   let c = L.latLng(disp.lat, disp.lon);
   if (moving) {
     // harita kutusu ekranın altından taşar (eğik görünümde alt kenar boş kalmasın diye); ok yine ekranın aynı yerinde dursun
-    const sz = map.getSize(), ext = sz.y - innerHeight, mpp = 156543.03 * Math.cos(disp.lat * D2R) / Math.pow(2, z), off = (Math.min(sz.x, innerHeight) * (map.getPitch && map.getPitch() > 5 ? 0.26 : 0.22) - ext / 2) * mpp, h = disp.camH ?? disp.hdg;
+    const mpp = 156543.03 * Math.cos(disp.lat * D2R) / Math.pow(2, z), off = Math.min(innerWidth, innerHeight) * 0.24 * mpp, h = disp.camH ?? disp.hdg;
     c = L.latLng(disp.lat + Math.cos(h * D2R) * off / 110540, disp.lon + Math.sin(h * D2R) * off / (111320 * Math.cos(disp.lat * D2R)));
   }
   const cur = map.getCenter();
   if (!force && Math.abs(cur.lat - c.lat) < 1e-7 && Math.abs(cur.lng - c.lng) < 1e-7 && z === zc) return;
   const now = performance.now();
   if (!camMoving) { map._stop(); map._moveStart(z !== zc, false); camMoving = true; camMoveT = now; }
-  progMove = true; map._move(c, z);
-  // haritanın karoları ve katmanları kendini yenilesin diye hareket arada bir "bitirilir"
-  if (now - camMoveT > 500) camEnd();
+  progMove = true;
+  if (z === zc) {
+    // yalnız kaydırma: haritanın tamamı (resim, rota çizgisi, tabelalar) tek parça kaydırılır, hepsi birlikte hareket eder
+    const d = map.latLngToContainerPoint(c).subtract(map.getSize().divideBy(2));
+    if (Math.abs(d.x) + Math.abs(d.y) > 0.05) { map._rawPanBy(d); map.fire("move"); }
+  } else map._move(c, z); // yakınlık değişimi (her katman "zoom" olayıyla birlikte ölçeklenir)
+  // karolar ve katmanlar kendini yenilesin diye hareket arada bir "bitirilir"; yakınlık değiştiyse hemen
+  if (z !== zc || now - camMoveT > 500) camEnd();
 }
 function camEnd() { if (!camMoving) return; camMoving = false; map._moveEnd(true); drawOsm(); }
 let lastFrame = 0, lastSplit = 0;
@@ -1106,7 +1147,7 @@ function openMenu() {
   for (const b of $("segTheme").children) b.setAttribute("aria-pressed", b.dataset.v === set.theme);
   for (const b of $("segSim").children) b.setAttribute("aria-pressed", +b.dataset.v === set.simV);
   for (const b of $("segUp").children) b.setAttribute("aria-pressed", b.dataset.v === set.up);
-  $("iTol").value = set.tol; $("oTilt").checked = set.tilt; $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oBump").checked = set.bump; $("oLanes").checked = set.lanes; $("oProv").checked = set.prov;
+  $("iTol").value = set.tol; $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oBump").checked = set.bump; $("oLanes").checked = set.lanes; $("oProv").checked = set.prov;
   if (!$("osmInfo").textContent) $("osmInfo").textContent = osmNodes.length ? `Kayıtlı OSM noktası: ${osmNodes.length}. Yol verisi konum gelince indirilir.` : "OSM verisi konum gelince indirilir.";
   $("sMenu").hidden = false;
 }
@@ -1114,7 +1155,6 @@ $("segTheme").onclick = e => { const b = e.target.closest("button"); if (!b) ret
 $("segSim").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.simV = +b.dataset.v; saveSet(); if (simRun) { simRun.v = set.simV; renderStatus(); } openMenu(); };
 $("segUp").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.up = b.dataset.v; saveSet(); applyUp(); if (follow && posView) followTo(posView); openMenu(); };
 $("iTol").onchange = e => { set.tol = Math.max(0, Math.min(30, +e.target.value || 0)); saveSet(); };
-$("oTilt").onchange = e => { set.tilt = e.target.checked; saveSet(); applyTilt(follow); };
 $("oProv").onchange = e => { set.prov = e.target.checked; saveSet(); };
 for (const [id, k] of [["oOsm", "osm"], ["oSig", "sig"], ["oBump", "bump"], ["oLanes", "lanes"]]) $(id).onchange = e => { set[k] = e.target.checked; saveSet(); drawOsm(true); };
 $("simGo").onclick = () => { $("sMenu").hidden = true; beginSimDraw(); };
@@ -1271,17 +1311,8 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
-// iPhone ana ekran uygulamasında (saydam durum çubuğu) sayfa, durum çubuğu kadar kısa hesaplanır ve altta
-// boş şerit kalır. Eksik yükseklik ölçülür; harita ve alttaki düğmeler o kadar aşağı uzatılır.
-function fixIosGap() {
-  let gap = 0;
-  if (navigator.standalone) { const full = matchMedia("(orientation: portrait)").matches ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height); gap = Math.max(0, Math.min(120, full - innerHeight)); }
-  document.documentElement.style.setProperty("--gap", gap + "px");
-  map.invalidateSize({ pan: false });
-}
-fixIosGap(); addEventListener("resize", () => setTimeout(fixIosGap, 100)); addEventListener("orientationchange", () => setTimeout(fixIosGap, 300));
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.22"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.23"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 $("ver").textContent = VERSION;
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
 renderStatus();
