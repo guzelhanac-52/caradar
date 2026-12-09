@@ -577,6 +577,7 @@ function aheadList(f) {
     const d = dist(f.lat, f.lon, c.lat, c.lon); if (d > ty.range) continue;
     if (moving) {
       const rel = Math.abs(adiff(f.hdg, brg(f.lat, f.lon, c.lat, c.lon)));
+      if (d > 8 && rel > 100) continue; // geride kaldı
       if (d > 30 && rel > (d < 150 ? 55 : 32)) continue;
       if (c.dir != null && Math.abs(adiff(f.hdg, c.dir)) > 65) continue;
     } else if (d > 350) continue;
@@ -888,9 +889,10 @@ function renderHud(f, R, items) {
   } else { $("road").textContent = ways.length ? "Yol eşleşmedi" : "Konum alındı"; $("roadSub").textContent = ""; }
 
   let top = items.filter(i => i.c.t !== "isik" || i.d < 200);
+  if (!nav) top = top.filter(i => i.c.t === "limsg" || i.c.t === "hizsin"); // normal modda üstte yalnız hız sınırı levhaları
   // yaklaşılan ilk tabela/uyarı büyür
   let html = navCard() + provCard();
-  const bg = nav && top[0] && top[0].ty.hot && top[0].d < top[0].ty.hot ? top[0] : null;
+  const bg = top[0] && top[0].ty.hot && top[0].d < top[0].ty.hot ? top[0] : null;
   if (bg && bg.c.t === "yon" && bg.c.p && bg.c.p.sign && !bg.ty.custom) {
     html += `<div class="card bigsign"><div class="big-d">${fmtW(bg.d)}</div>${signSvg(bg.c.p.sign)}</div>`;
     top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
@@ -899,7 +901,6 @@ function renderHud(f, R, items) {
     html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${icOf(bg.c)}</div>${bg.c.lim && !/^(avg|radar$|seyyar$|limsg$|hizsin$)/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtW(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
     top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
   } else top = top.slice(0, nav ? 2 : 3);
-  if (!nav) top = [];
   html += top.map((it, i) => { if (it.small) i = 1;
     const hot = it.ty.hot && it.d < it.ty.hot;
     const sub = [it.c.lim && !/^(limsg|hizsin)$/.test(it.c.t) ? `Sınır ${it.c.lim}` : "", it.c.note || "", it.c.t === "osmcam" ? "OpenStreetMap" : "", ""].filter(Boolean).join(" · ");
@@ -1443,7 +1444,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.31"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.32"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
@@ -1455,5 +1456,5 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   let reloaded = false, hadCtl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadCtl && !reloaded) { reloaded = true; location.reload(); } });
 }
-window.YR = { limSigns: () => limSigns, userLim: () => userLim, points: () => points, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
+window.YR = { limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; } }; // test için
 }
