@@ -888,10 +888,12 @@ function renderHud(f, R, items) {
     $("roadSub").textContent = [R.lanes ? R.lanes + " şerit" : R.total ? R.total + " şerit" : "", R.ow ? "tek yön" : "", R.tunnel ? "tünel" : "", R.bridge ? "köprü" : ""].filter(Boolean).join(" · ");
   } else { $("road").textContent = ways.length ? "Yol eşleşmedi" : "Konum alındı"; $("roadSub").textContent = ""; }
 
+  const nc = navCard(); // önce: dönüş kartı kendi tabelanı seçsin
   let top = items.filter(i => i.c.t !== "isik" || i.d < 200);
   if (!nav) top = top.filter(i => i.c.t === "limsg" || i.c.t === "hizsin"); // normal modda üstte yalnız hız sınırı levhaları
+  const usg = nav && nav.next && nav.next._us; if (usg) top = top.filter(i => !(i.c.p && i.c.p.id === usg.id)); // dönüş kartında zaten gösteriliyor
   // yaklaşılan ilk tabela/uyarı büyür
-  let html = navCard() + provCard();
+  let html = nc + provCard();
   const bg = top[0] && top[0].ty.hot && top[0].d < top[0].ty.hot ? top[0] : null;
   if (bg && bg.c.t === "yon" && bg.c.p && bg.c.p.sign && !bg.ty.custom) {
     html += `<div class="card bigsign"><div class="big-d">${fmtW(bg.d)}</div>${signSvg(bg.c.p.sign)}</div>`;
@@ -1100,7 +1102,7 @@ function navCard() {
   if (nav.offN > 0 && nav.off > 45) return `<div class="card man"><div class="man-ic">${IC.kaza}</div><div><div class="man-d">Rota dışı</div><div class="man-t">${navBusy ? "Yeni rota hesaplanıyor…" : "Rotaya dönülüyor…"}</div></div></div>`;
   const st = nav.next; if (!st) return "";
   const d = st.s - nav.s, road = st.type === "arrive" ? "" : (st.ref && st.name ? st.ref + " · " + st.name : st.name || st.ref);
-  return `<div class="card man"><div class="man-ic">${stepIcon(st)}</div><div><div class="man-d">${fmtW(d)}</div><div class="man-t">${esc(st.type === "arrive" ? "Hedefe varış" : stepText(st))}${road ? `<small>${esc(road)}</small>` : ""}${dstChips(st)}</div>${nav.eta ? `<div class="man-eta">${esc(nav.eta)}</div>` : ""}</div></div>`;
+  return `<div class="card man"><div class="man-ic">${stepIcon(st)}</div><div><div class="man-d">${fmtW(d)}</div><div class="man-t">${esc(st.type === "arrive" ? "Hedefe varış" : stepText(st))}${road ? `<small>${esc(road)}</small>` : ""}</div>${(() => { const u = st.type !== "arrive" && userSignFor(st); return u ? `<div class="tsign usr">${signSvg(u.sign)}</div>` : dstSign(st); })()}${nav.eta ? `<div class="man-eta">${esc(nav.eta)}</div>` : ""}</div></div>`;
 }
 // Varınca üstte "Varış yerine ulaştınız" kartı; Tamam'a basılmazsa 15 sn sonra kendiliğinden kapanır
 let arriveT = null;
@@ -1112,14 +1114,41 @@ function showArrive(t0) {
 function hideArrive() { clearTimeout(arriveT); $("arrive").hidden = true; }
 $("arrOk").onclick = hideArrive;
 // OSM'de yön levhası bilgisi (destination) varsa dönüş kartında levha gibi gösterilir. "D 200, O-4: Ankara, Konya" biçiminde gelir.
-function dstChips(st) {
+// Türkiye yön levhası gibi: beyaz levha üstünde renkli pano (otoyol yeşil, devlet yolu mavi, şehir içi beyaz), altında ok.
+// Yer adında havalimanı/hastane geçerse yanına simgesi.
+const MOD2A = { left: "l", "sharp left": "l", "slight left": "ul", right: "r", "sharp right": "r", "slight right": "ur", straight: "u", uturn: "l" };
+const SYM = [
+  [/havaliman|havaalan|airport/i, '<svg viewBox="0 0 24 24" class="sym"><path d="M21 15.5v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V8.5l-8 5v2l8-2.5V18l-2 1.5V21l3.5-1 3.5 1v-1.5L13 18v-5z" fill="currentColor"/></svg>'],
+  [/hastane/i, '<svg viewBox="0 0 24 24" class="sym"><rect x="2" y="2" width="20" height="20" rx="3" fill="#1d5bb8" stroke="#fff" stroke-width="1.5"/><path d="M8 6v12M16 6v12M8 12h8" stroke="#fff" stroke-width="2.6"/></svg>']
+];
+function dstSign(st) {
   if (!st.dst && !st.exits) return "";
   const m = String(st.dst).match(/^([^:]*):\s*(.*)$/), refs = m ? m[1] : "", names = (m ? m[2] : st.dst).split(/\s*[,;]\s*/).filter(Boolean).slice(0, 3);
-  const col = /\bO-?\d|otoyol/i.test(refs + " " + st.ref) ? "g" : "b";
-  let h = `<span class="dst ${col}">`;
-  if (st.exits) h += `<i>Çıkış ${esc(String(st.exits).split(";")[0])}</i>`;
-  for (const r of refs.split(/\s*[,;]\s*/).filter(Boolean).slice(0, 2)) h += `<em>${esc(r)}</em>`;
-  return h + `${esc(names.join(" · "))}</span>`;
+  const all = refs + " " + st.ref;
+  const col = /\bO-?\s?\d|otoyol/i.test(all) ? "g" : /\b(D|E)-?\s?\d/i.test(all) ? "b" : "w";
+  const a = MOD2A[st.mod] || (st.type === "off ramp" || st.type === "fork" ? (/left/.test(st.mod || "") ? "ul" : "ur") : "u");
+  let h = `<div class="tsign"><div class="tpano ${col}">`;
+  const tags = (st.exits ? `<i>Çıkış ${esc(String(st.exits).split(";")[0])}</i>` : "") + refs.split(/\s*[,;]\s*/).filter(Boolean).slice(0, 2).map(r => `<em>${esc(r)}</em>`).join("");
+  if (tags) h += `<div class="trefs">${tags}</div>`;
+  for (const n of names) { const sy = SYM.find(x => x[0].test(n)); h += `<div class="trow"><span>${esc(n)}</span>${sy ? sy[1] : ""}</div>`; }
+  h += `</div><svg class="tarr" viewBox="-14 -14 28 28">${sgArrow(a, 0, 0, 24, "#111")}</svg></div>`;
+  return h;
+}
+// Rotadaki dönüşten önce kendi eklediğin yön tabelası varsa, OSM'nin yazısı yerine o gösterilir
+function userSignFor(st) {
+  const key = points.length + ":" + st.s;
+  if (st._uk === key) return st._us;
+  st._uk = key; st._us = null;
+  const i0 = Math.max(0, segAt(st.s - 450) - 1), i1 = segAt(st.s + 40) + 2; let best = null;
+  for (const p of points) {
+    if (p.t !== "yon" || !p.sign || !p.sign.r || !p.sign.r.some(r => r && r.t)) continue;
+    const pr = projRoute(p.lat, p.lon, i0, i1); if (!pr || pr.d > 25) continue;
+    if (p.dir != null && Math.abs(adiff(pr.bb, p.dir)) > 65) continue;
+    if (pr.s > st.s + 40 || pr.s < st.s - 450) continue;
+    if (!best || pr.s > best.s) best = { p, s: pr.s };
+  }
+  st._us = best ? best.p : null;
+  return st._us;
 }
 // Navigasyonda alttaki çubuk gizlenir; sağ altta yalnız "Uyarı ekle" ve "Rotayı bitir" kalır
 function setNavMode(on) { document.body.classList.toggle("navmode", on); $("navFab").hidden = !on; if (!on) setAddPop(false); }
@@ -1444,7 +1473,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.32"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.33"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);

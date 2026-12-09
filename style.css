@@ -282,3 +282,18 @@ h3.sub{margin:4px 0 0;font-size:14px;color:var(--muted);font-weight:600}
 body{position:relative}
 html.iosgap,html.iosgap body{height:var(--fullh);overflow:hidden}
 html.iosgap #dock,html.iosgap #navFab,html.iosgap #fabCenter,html.iosgap .sheet,html.iosgap #attr{position:absolute}
+
+/* Dönüş kartında Türkiye yön levhası */
+.tsign{margin-top:6px;width:max-content;max-width:100%;background:#fff;border:2px solid #111;border-radius:7px;padding:4px;display:grid;justify-items:center;gap:2px;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.tpano{width:100%;box-sizing:border-box;border-radius:4px;padding:3px 10px 4px;color:#fff;font:700 17px/1.2 Arial,Helvetica,sans-serif;letter-spacing:.2px}
+.tpano.g{background:#0f7a46}.tpano.b{background:#1d5bb8}.tpano.w{background:#fff;color:#111;padding:0 6px}
+.trow{display:flex;align-items:center;justify-content:space-between;gap:10px;white-space:nowrap}
+.trow span{overflow:hidden;text-overflow:ellipsis}
+.sym{width:20px;height:20px;flex:none}
+.trefs{display:flex;gap:4px;margin:1px 0 3px}
+.trefs em{font-style:normal;background:#fff;color:#111;border-radius:3px;padding:0 4px;font-size:13px}
+.tpano.w .trefs em{background:#111;color:#fff}
+.trefs i{font-style:normal;background:#f3b13a;color:#111;border-radius:3px;padding:0 4px;font-size:13px}
+.tarr{width:26px;height:26px}
+.tsign.usr{background:none;border:0;padding:0;box-shadow:none}
+.tsign.usr .sign-sv{width:min(240px,100%);height:auto}
