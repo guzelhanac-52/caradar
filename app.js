@@ -5,6 +5,8 @@
 const $ = id => document.getElementById(id);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const WSTEP = [10, 20, 30, 40, 50, 100, 200];
+const fmtW = d => d <= 200 ? `${WSTEP.find(x => x >= d) || 200} m` : d < 1000 ? `${Math.ceil(d / 100) * 100} m` : fmtD(d);
 const fmtD = d => d < 1000 ? `${Math.max(0, Math.round(d / 10) * 10)} m` : `${(d / 1000).toFixed(1).replace(".", ",")} km`;
 const adiff = (a, b) => ((b - a + 540) % 360) - 180;
 function dist(a, b, c, d) { const k = Math.cos(((a + c) / 2) * D2R); const x = (d - b) * k * 111320, y = (c - a) * 110540; return Math.hypot(x, y); }
@@ -768,6 +770,7 @@ map.on("zoomend", () => { if (follow && Date.now() - userZoomAt < 2000) manualZo
 function setFollow(v) { if (!v) camEnd(); follow = v; $("fabCenter").hidden = v; if (v) { manualZoom = null; if (pos) followTo(pos); } }
 
 /* ---------- HUD ---------- */
+let lastHud = "";
 function renderHud(f, R, items) {
   const kmh = Math.round(f.spd * 3.6);
   $("cur").textContent = kmh;
@@ -790,21 +793,21 @@ function renderHud(f, R, items) {
   let html = navCard() + provCard();
   const bg = nav && top[0] && top[0].ty.hot && top[0].d < top[0].ty.hot ? top[0] : null;
   if (bg && bg.c.t === "yon" && bg.c.p && bg.c.p.sign && !bg.ty.custom) {
-    html += `<div class="card bigsign"><div class="big-d">${fmtD(bg.d)}</div>${signSvg(bg.c.p.sign)}</div>`;
+    html += `<div class="card bigsign"><div class="big-d">${fmtW(bg.d)}</div>${signSvg(bg.c.p.sign)}</div>`;
     top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
   } else if (bg) {
     const sub = [bg.c.note || "", bg.c.t === "osmcam" ? "OpenStreetMap" : "", bg.c.t === "avgA" && bg.c.lim ? "Sınır " + bg.c.lim : ""].filter(Boolean).join(" · ");
-    html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${icOf(bg.c)}</div>${bg.c.lim && !/^(avg|radar$|seyyar$)/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtD(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
+    html += `<div class="card big${bg.ty.cam ? " cam" : ""}${bg.c.t === "isik" ? " calm" : ""}"><div class="big-ic">${icOf(bg.c)}</div>${bg.c.lim && !/^(avg|radar$|seyyar$)/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}<div class="big-tx"><div class="big-d">${fmtW(bg.d)}</div><b>${esc(bg.ty.ad.replace(" (OSM)", ""))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div></div>`;
     top = top.slice(1, nav ? 2 : 3).map(x => Object.assign({}, x, { small: 1 }));
   } else top = top.slice(0, nav ? 2 : 3);
   if (!nav) top = [];
   html += top.map((it, i) => { if (it.small) i = 1;
     const hot = it.ty.hot && it.d < it.ty.hot;
     const sub = [it.c.lim ? `Sınır ${it.c.lim}` : "", it.c.note || "", it.c.t === "osmcam" ? "OpenStreetMap" : "", ""].filter(Boolean).join(" · ");
-    return `<div class="card nx${i ? " sm" : ""}${hot ? " hot" : ""}${it.ty.cam ? " cam" : ""}"><div class="ic">${icOf(it.c)}</div><div><b>${esc(it.ty.ad)}</b>${sub && !i ? `<small>${esc(sub)}</small>` : ""}</div><div class="d">${fmtD(it.d)}</div></div>`;
+    return `<div class="card nx${i ? " sm" : ""}${hot ? " hot" : ""}${it.ty.cam ? " cam" : ""}"><div class="ic">${icOf(it.c)}</div><div><b>${esc(it.ty.ad)}</b>${sub && !i ? `<small>${esc(sub)}</small>` : ""}</div><div class="d">${fmtW(it.d)}</div></div>`;
   }).join("");
   if (set.lanes && R && R.tl) html += `<div class="card lanes" aria-label="Şeritler">${R.tl.split("|").slice(0, 7).map(t => `<div class="lane">${arrow(t)}</div>`).join("")}</div>`;
-  $("next").innerHTML = html;
+  if (html !== lastHud) { lastHud = html; $("next").innerHTML = html; }
 }
 const AR = { through: "M12 22V4M6 10l6-6 6 6", right: "M9 22v-9q0-5 5-5h6M16 4l4 4-4 4", slight_right: "M9 22v-7l8-8M12 6h5.5v5.5", sharp_right: "M8 22V8l9 10M17 12v6h-6", reverse: "M16 22V10q0-6-5-6t-5 6v5M3 12l3 3 3-3", merge_to_left: "M15 22v-6l-6-6V5M5 9l4-4 4 4" };
 const MIR = { left: "right", slight_left: "slight_right", sharp_left: "sharp_right", merge_to_right: "merge_to_left" };
@@ -1307,12 +1310,20 @@ function toast(msg, a1, f1, a2, f2) {
   for (const [a, f] of [[a1, f1], [a2, f2]]) if (a) { const b = document.createElement("button"); b.className = "btn"; b.textContent = a; b.onclick = () => { toastEl.hidden = true; f(); }; toastEl.appendChild(b); }
   toastEl.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { toastEl.hidden = true; }, a1 ? 6000 : 3500);
 }
+function fixIosGap() {
+  const st = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  const port = innerHeight > innerWidth;
+  let g = st && port ? screen.height - innerHeight : 0;
+  if (g < 0 || g > 120) g = 0;
+  document.documentElement.style.setProperty("--gap", g + "px");
+}
+fixIosGap(); addEventListener("resize", () => setTimeout(fixIosGap, 150));
 new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", $("dock").offsetHeight + "px")).observe($("dock"));
 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.24"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.25"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 $("ver").textContent = VERSION;
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
 renderStatus();
