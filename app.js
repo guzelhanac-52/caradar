@@ -1121,11 +1121,41 @@ const SYM = [
   [/havaliman|havaalan|airport/i, '<svg viewBox="0 0 24 24" class="sym"><path d="M21 15.5v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V8.5l-8 5v2l8-2.5V18l-2 1.5V21l3.5-1 3.5 1v-1.5L13 18v-5z" fill="currentColor"/></svg>'],
   [/hastane/i, '<svg viewBox="0 0 24 24" class="sym"><rect x="2" y="2" width="20" height="20" rx="3" fill="#1d5bb8" stroke="#fff" stroke-width="1.5"/><path d="M8 6v12M16 6v12M8 12h8" stroke="#fff" stroke-width="2.6"/></svg>']
 ];
+// Pano rengi: bu dönüşten sonra rota otoyola çıkıyorsa yeşil, değilse mavi (şehirlerarası).
+// Yol numarası OSM'de levha bilgisine yazılmamış olabilir; o yüzden rotanın ilerisine ve yol verisine de bakılır.
+const OTO = /\bO-?\s?\d|otoyol/i;
+function hwNear(lat, lon) {
+  const gx = Math.floor(lon / CELL), gy = Math.floor(lat / CELL), k = Math.cos(lat * D2R); let best = null, bd = 20;
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const c = grid.get((gx + dx) + ":" + (gy + dy)); if (!c) continue;
+    for (let i = 0; i < c.length; i += 2) {
+      const w = ways[c[i]], a = w.g[c[i + 1]], b = w.g[c[i + 1] + 1];
+      const ax = (a[1] - lon) * k * 111320, ay = (a[0] - lat) * 110540, bx = (b[1] - lon) * k * 111320, by = (b[0] - lat) * 110540;
+      const vx = bx - ax, vy = by - ay, t = Math.max(0, Math.min(1, -(ax * vx + ay * vy) / (vx * vx + vy * vy || 1)));
+      const d = Math.hypot(ax + t * vx, ay + t * vy); if (d < bd) { bd = d; best = w.t.highway; }
+    }
+  }
+  return best;
+}
+function signCol(st, all) {
+  if (st._col) return st._col;
+  let col = OTO.test(all) ? "g" : null;
+  if (!col && nav) {
+    const i = nav.steps.indexOf(st);
+    for (const x of nav.steps.slice(i + 1)) { if (x.s - st.s > 12000) break; if (OTO.test(x.ref + " " + x.name + " " + x.dst)) { col = "g"; break; } }
+    if (!col && ways.length) for (let s = st.s; s < st.s + 3000 && s < nav.total; s += 150) {
+      const j = segAt(s), c = nav.coords[j]; if (!c) break;
+      if (/^motorway/.test(hwNear(c[0], c[1]) || "")) { col = "g"; break; }
+    }
+  }
+  col = col || "b"; if (col === "g" || ways.length) st._col = col;
+  return col;
+}
 function dstSign(st) {
   if (!st.dst && !st.exits) return "";
   const m = String(st.dst).match(/^([^:]*):\s*(.*)$/), refs = m ? m[1] : "", names = (m ? m[2] : st.dst).split(/\s*[,;]\s*/).filter(Boolean).slice(0, 3);
   const all = refs + " " + st.ref;
-  const col = /\bO-?\s?\d|otoyol/i.test(all) ? "g" : /\b(D|E)-?\s?\d/i.test(all) ? "b" : "w";
+  const col = signCol(st, all);
   const a = MOD2A[st.mod] || (st.type === "off ramp" || st.type === "fork" ? (/left/.test(st.mod || "") ? "ul" : "ur") : "u");
   let h = `<div class="tsign"><div class="tpano ${col}">`;
   const tags = (st.exits ? `<i>Çıkış ${esc(String(st.exits).split(";")[0])}</i>` : "") + refs.split(/\s*[,;]\s*/).filter(Boolean).slice(0, 2).map(r => `<em>${esc(r)}</em>`).join("");
@@ -1473,7 +1503,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.33"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.34"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
