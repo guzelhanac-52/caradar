@@ -1010,6 +1010,7 @@ function drawMe() {
 // Kamera: aracı takip eder, gidiş yönünü yumuşakça çevirir, yakınlığı yavaşça değiştirir
 function camFrame(force, dt) {
   if (!follow || !disp || pickCb || simDraw || camZ == null) return;
+  if (fingers > 1 || pinched || performance.now() < touchQuiet) return; // kullanıcı yakınlaştırıyor
   const v = posView || disp, moving = v.spd > 2 && disp.hdg != null;
   dt = dt || 0.016;
   if (moving && disp.hdg != null) disp.camH = disp.camH == null ? disp.hdg : (disp.camH + adiff(disp.camH, disp.hdg) * (1 - Math.exp(-dt / 0.45)) + 360) % 360;
@@ -1051,7 +1052,21 @@ requestAnimationFrame(frame);
 map.on("dragstart", () => { if (!pickCb && !simDraw) setFollow(false); });
 // Elle yakınlaştırma yalnız gerçek dokunuş/tekerlek/çift tıklamadan anlaşılır (programın dönüş ve eğme hareketleri sayılmaz)
 let userZoomAt = 0;
-{ const el = map.getContainer(); el.addEventListener("wheel", () => userZoomAt = Date.now(), { passive: true }); el.addEventListener("dblclick", () => userZoomAt = Date.now()); el.addEventListener("touchstart", e => { if (e.touches.length > 1) userZoomAt = Date.now(); }, { passive: true }); }
+// İki parmakla yakınlaştırırken kamera haritaya dokunmaz (yoksa kendi yakınlığına geri çekiyordu);
+// parmaklar kalkıp yakınlaştırma bitince seçilen yakınlık korunur.
+let fingers = 0, pinched = false, touchQuiet = 0;
+{
+  const el = map.getContainer();
+  el.addEventListener("wheel", () => userZoomAt = Date.now(), { passive: true });
+  el.addEventListener("dblclick", () => userZoomAt = Date.now());
+  el.addEventListener("touchstart", e => { fingers = e.touches.length; if (fingers > 1) pinched = true; }, { passive: true });
+  const up = e => {
+    fingers = e.touches.length; if (fingers) return;
+    touchQuiet = performance.now() + 450;
+    if (pinched) { pinched = false; setTimeout(() => { if (follow) { manualZoom = map.getZoom(); camZ = manualZoom; } }, 400); }
+  };
+  el.addEventListener("touchend", up, { passive: true }); el.addEventListener("touchcancel", up, { passive: true });
+}
 map.on("zoomend", () => { if (follow && Date.now() - userZoomAt < 2000) manualZoom = map.getZoom(); });
 function setFollow(v) { if (!v) camEnd(); follow = v; $("fabCenter").hidden = v; if (v) { manualZoom = null; if (pos) followTo(pos); } }
 
@@ -1806,7 +1821,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.47"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.48"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
