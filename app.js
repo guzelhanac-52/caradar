@@ -1396,6 +1396,7 @@ const navKm = m => m < 1000 ? `${Math.round(m / 10) * 10} metre` : `${(m / 1000)
 const navMin = s => s < 3600 ? `${Math.max(1, Math.round(s / 60))} dakika` : `${Math.floor(s / 3600)} saat ${Math.round(s % 3600 / 60)} dakika`;
 function endNav(silent) {
   if (simRun) stopSim(true);
+  $("sigArrow").hidden = true;
   nav = null; lyRoute.clearLayers(); lyArrows.clearLayers(); arrowsZoom(); store.set("dest", null); drawUser(); drawOsm(true);
   $("navRow").hidden = true; $("simRoute").hidden = true; setNavMode(false);
   for (const k of [...spoken.keys()]) if (k.startsWith("nav:")) spoken.delete(k);
@@ -1461,6 +1462,7 @@ function navUpdate(f) {
     if (d <= near && !arr && !spoken.has("nav:n" + ni)) { spoken.set("nav:n" + ni, Date.now()); spoken.set("nav:f" + ni, Date.now()); speak([stepKey(st), ...(nx && nx.type !== "arrive" && nx.s - st.s < 120 ? ["then", stepKey(nx)] : [])], sayForm(stepText(st)) + toWhere(st, "") + (nx && nx.type !== "arrive" && nx.s - st.s < 120 ? `, ardından ${lcf(sayForm(stepText(nx)))}` : "") + "."); }
   }
   nav.next = st;
+  sigUpdate(st, f);
   const left = nav.dur * rem / nav.total, eta = new Date(Date.now() + left * 1000);
   const hm = eta.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }), mins = Math.max(1, Math.round(left / 60));
   nav.eta = $("navTxt").textContent = `${fmtD(rem)} · ${navMin(left).replace(" dakika", " dk").replace(" saat ", " sa ")} · varış ${hm}`;
@@ -1468,6 +1470,16 @@ function navUpdate(f) {
   $("navMin").textContent = mins < 60 ? mins + " dk" : Math.floor(mins / 60) + " sa " + String(mins % 60).padStart(2, "0") + " dk";
   $("navSub").textContent = `${fmtD(rem)} · ${hm}`;
   $("navProg").style.width = Math.min(100, Math.max(0, nav.s / nav.total * 100)).toFixed(1) + "%";
+}
+// Sarı sinyal oku: dönüşe 150 m kala, dönüş yönündeki kenarda yanıp söner; dönüş geçilince söner
+function sigUpdate(st, f) {
+  const el = $("sigArrow");
+  let side = null;
+  if (st && nav && nav.offN === 0 && st.type !== "arrive" && !/roundabout|rotary/.test(st.type)) {
+    const d = st.s - nav.s, m = st.mod || "";
+    if (d <= 150 && d > 0) side = /left|uturn/.test(m) ? "l" : /right/.test(m) ? "r" : null;
+  }
+  el.hidden = !side; if (side) el.classList.toggle("r", side === "r");
 }
 function navCard() {
   if (!nav) return "";
@@ -1938,7 +1950,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.51"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.52"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);

@@ -353,3 +353,11 @@ html.iosgap #dock,html.iosgap #navFab,html.iosgap #fabCenter,html.iosgap .sheet,
 
 .tarrow{background:none;border:0}
 .tarrow svg{width:26px;height:26px;display:block}
+
+/* sinyal oku: sola dönüşte sol kenarda, sağa dönüşte sağ kenarda yanıp söner */
+#sigArrow{position:fixed;top:57%;left:max(4px,var(--sl));z-index:640;width:64px;height:86px;pointer-events:none;filter:drop-shadow(0 3px 8px rgba(0,0,0,.6));animation:sigBlink .7s steps(1,end) infinite}
+#sigArrow[hidden]{display:none}
+#sigArrow.r{left:auto;right:max(4px,var(--sr));transform:scaleX(-1)}
+#sigArrow svg{width:100%;height:100%}
+@keyframes sigBlink{0%{opacity:1}55%{opacity:.12}}
+html.iosgap #sigArrow{position:absolute}
