@@ -890,12 +890,13 @@ function speak(keys, text, force, alt) {
     if (keys.some(k => !vbuf[k]) && alt && alt.every(k => vbuf[k])) keys = alt;
     if (keys.some(k => !vbuf[k] && VSUB[k] && vbuf[VSUB[k]])) keys = keys.map(k => vbuf[k] ? k : VSUB[k] || k);
     if (keys.some(k => !vbuf[k])) { say(text, force); return; }
-    // iPhone sessiz moddayken Web Audio susar; "playback" oturumu sessiz modda da çalar
-    try { if (navigator.audioSession && navigator.audioSession.type !== "playback") navigator.audioSession.type = "playback"; } catch (e) { }
+    // "transient": kısa anons; çalan müzik durmaz, konuşurken kısılır, sonra eski sesine döner
+    setSession();
     try { audio.resume(); } catch (e) { }
     let t = Math.max(audio.currentTime + 0.05, vEnd);
     for (const k of keys) { const src = audio.createBufferSource(); src.buffer = vbuf[k]; src.connect(audio.destination); src.start(t); t += vbuf[k].duration + 0.06; }
     vEnd = t + 0.25;
+    releaseAudio();
   });
 }
 function fillVoices() {
@@ -910,12 +911,19 @@ function beep() {
     audio = audio || new (window.AudioContext || window.webkitAudioContext)();
     const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = 880; o.connect(g); g.connect(audio.destination);
     const t = audio.currentTime; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.3, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + .3);
-    o.start(t); o.stop(t + .35);
+    o.start(t); o.stop(t + .35); vEnd = Math.max(vEnd, t + .4); releaseAudio();
   } catch (e) { }
 }
+function setSession() { try { if (navigator.audioSession && navigator.audioSession.type !== "transient") navigator.audioSession.type = "transient"; } catch (e) { } }
+// Konuşma bitince ses oturumu bırakılır (müzik uygulaması tam sesine döner)
+let relT = null;
+function releaseAudio() {
+  clearTimeout(relT);
+  relT = setTimeout(() => { try { if (audio && audio.state === "running" && audio.currentTime >= vEnd - 0.05) audio.suspend(); } catch (e) { } }, Math.max(0, (vEnd - (audio ? audio.currentTime : 0)) * 1000) + 400);
+}
 function unlockAudio() {
-  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) { }
-  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { }
+  setSession();
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); releaseAudio(); } catch (e) { }
   try { if ("speechSynthesis" in window) { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } } catch (e) { }
 }
 
@@ -1840,7 +1848,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.49"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.50"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
