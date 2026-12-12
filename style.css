@@ -41,6 +41,8 @@ body.night #map,body.tunnel #map{background:#1b1f22}
 .lanes{display:flex;gap:5px;padding:6px;align-self:flex-start}
 .lane{width:34px;height:42px;border-radius:7px;background:#2a3b45;display:grid;place-items:center}
 .lane svg{width:24px;height:30px;stroke:#e9f0f2;fill:none;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.lane.ok{background:#1d5bb8;box-shadow:0 0 0 2px #fff inset}
+.lane.no{opacity:.4}
 
 #speed{width:84px;display:flex;flex-direction:column;align-items:center;gap:6px}
 .limit{width:76px;height:76px;border-radius:50%;background:#fff;border:9px solid #d92d2f;display:grid;place-items:center;color:#111;font:700 32px/1 var(--f-num);box-shadow:0 6px 18px rgba(0,0,0,.4)}
