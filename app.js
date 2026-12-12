@@ -452,6 +452,25 @@ function estLim(w, dir) {
   if (l == null) { l = DEF[t.highway] ?? 50; if (t.highway === "trunk" && t.oneway === "yes") l = 110; }
   return l;
 }
+// Etiketsiz yol parçasında (kavşak, köprü gibi kısa parçalar) önceki sınır: geriye doğru düz devam eden yollarda
+// OSM'de yazılı ilk sınır (en çok ~2,5 km). Böylece 82 → etiketsiz parça → 82 geçişinde tekrar 82 levhası çıkmaz.
+function backLim(w, dir, depth = 0, len = 0) {
+  const l = wayLim(w, dir); if (l != null) return l;
+  if (depth > 8 || len > 2500 || w.g.length < 2) return null;
+  const si = dir > 0 ? 0 : w.n.length - 1, nid = w.n[si], p0 = w.g[si], p1 = w.g[si + dir];
+  if (!p1) return null;
+  const h = brg(p0[0], p0[1], p1[0], p1[1]);
+  let wl = 0; for (let i = 1; i < w.g.length; i++) wl += dist(w.g[i - 1][0], w.g[i - 1][1], w.g[i][0], w.g[i][1]);
+  for (const vi of nodeWays.get(nid) || []) {
+    const V = ways[vi]; if (V === w || !V.t.highway || V.g.length < 2) continue;
+    const iv = V.n.indexOf(nid), vDir = iv === V.n.length - 1 ? 1 : iv === 0 ? -1 : 0;
+    if (!vDir || !canGo(V, vDir)) continue;
+    const pv = V.g[iv - vDir], pn = V.g[iv];
+    if (Math.abs(adiff(brg(pv[0], pv[1], pn[0], pn[1]), h)) > 40) continue;
+    const r = backLim(V, vDir, depth + 1, len + wl); if (r != null) return r;
+  }
+  return null;
+}
 function buildLimSigns() {
   const out = [], seen = new Set();
   for (const [nid, list] of nodeWays) {
@@ -469,7 +488,7 @@ function buildLimSigns() {
       for (const bDir of [1, -1]) {
         if (ib + bDir < 0 || ib + bDir >= B.g.length || !canGo(B, bDir)) continue;
         const lb = wayLim(B, bDir); if (lb == null) continue; // levha yalnız OSM'de yazılı sınır için
-        const la = estLim(A, aDir); if (la === lb) continue;
+        const la = backLim(A, aDir) ?? estLim(A, aDir); if (la === lb) continue;
         const pb = B.g[ib + bDir], outB = brg(pn[0], pn[1], pb[0], pb[1]);
         if (Math.abs(adiff(inB, outB)) > 40) continue; // düz devam / katılma değil: kavşaktan dönüş
         const sp = alongFrom(B.g, ib, bDir, 15); if (!sp) continue;
@@ -1097,8 +1116,8 @@ function renderHud(f, R, items) {
   // radar 300 m içinde ve kendi sınırı varsa onu göster
   const camNear = items.find(i => i.ty.cam && i.c.lim && i.d < 300);
   const lim = corr && corr.lim ? corr.lim : camNear ? camNear.c.lim : R ? R.lim : null, est = !(corr && corr.lim) && !camNear && R && R.est;
-  const le = $("limit"); le.textContent = lim ?? "–"; le.classList.toggle("est", !!est); le.classList.toggle("none", lim == null);
-  $("limNote").hidden = !est;
+  const le = $("limit"); le.textContent = lim ?? "–"; le.classList.toggle("est", false); le.classList.toggle("none", lim == null);
+  $("limNote").hidden = true; // tahmini sınırda da yalnız levha görünür
   const over = lim != null && !est && kmh > lim + tolFor(lim);
   $("curBox").classList.toggle("over", over);
   // hız aşımında bip yok (şimdilik); kutu kırmızı olur
@@ -1821,7 +1840,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.48"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.49"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
