@@ -777,6 +777,39 @@ async function weatherAt(lat, lon) {
     return j && j.current ? { t: j.current.temperature_2m, c: j.current.weather_code } : null;
   } catch (e) { return null; }
 }
+/* Rota başında tek duyuru: "Nilüfer Hanım, navigasyona hoş geldiniz. Rotanız 12 kilometre. Varış yerinde sıcaklık 5 derece, hava yağmurlu."
+   Sayılar kayıtlı parçalardan kurulur: 123 → "yüz" + "yirmi" + "üç". */
+const WKEY = { "açık": "w_acik", "parçalı bulutlu": "w_parcali", "kapalı": "w_kapali", "sisli": "w_sisli", "çiseli": "w_ciseli", "yağmurlu": "w_yagmurlu", "karlı": "w_karli", "sağanak yağışlı": "w_saganak", "kar sağanaklı": "w_karsaganak", "gök gürültülü fırtınalı": "w_firtina" };
+function numKeys(n) {
+  n = Math.round(Math.abs(n)); if (!n) return ["n0"];
+  const k = [], t = Math.floor(n / 1000) % 1000, h = Math.floor(n / 100) % 10, d = Math.floor(n / 10) % 10, o = n % 10;
+  if (t) { if (t > 1) k.push(...numKeys(t)); k.push("n1000"); }
+  if (h) { if (h > 1) k.push("n" + h); k.push("n100"); }
+  if (d) k.push("n" + d * 10);
+  if (o) k.push("n" + o);
+  return k;
+}
+async function greet(dest) {
+  const total = nav.total;
+  const [w] = await Promise.all([Promise.race([weatherAt(dest[0], dest[1]), new Promise(r => setTimeout(() => r(null), 4000))]), loadVoice()]);
+  if (!nav) return;
+  const keys = ["hosgeldin2", "rotaniz"]; let txt = "Nilüfer Hanım, navigasyona hoş geldiniz. Rotanız ";
+  if (total < 1000) { const m = Math.max(100, Math.round(total / 100) * 100); keys.push(...numKeys(m), "metre"); txt += m + " metre."; }
+  else if (total < 10000) { const v = Math.round(total / 100) / 10, a = Math.floor(v), b = Math.round((v - a) * 10); keys.push(...numKeys(a)); if (b) keys.push("virgul", ...numKeys(b)); keys.push("kilometre"); txt += String(v).replace(".", ",") + " kilometre."; }
+  else { const v = Math.round(total / 1000); keys.push(...numKeys(v), "kilometre"); txt += v + " kilometre."; }
+  if (w) {
+    const t = Math.round(w.t), cond = WMO(w.c);
+    keys.push("varissicaklik", ...(t < 0 ? ["eksi"] : []), ...numKeys(t), "derecehava", WKEY[cond]);
+    txt += ` Varış yerinde sıcaklık ${degTxt(t).replace(" derece", "")} derece, hava ${cond}.`;
+  }
+  // kayıtlar henüz yoksa: karşılama kaydı + gerisi telefonun sesiyle
+  if (set.vmode === "rec" && keys.some(k => !vbuf[k])) {
+    speak(["hosgeldin2"], "Nilüfer Hanım, navigasyona hoş geldiniz.", false, ["hosgeldin"]);
+    say(txt.replace("Nilüfer Hanım, navigasyona hoş geldiniz. ", ""));
+    return;
+  }
+  speak(keys, txt);
+}
 const degTxt = t => { t = Math.round(t); return (t < 0 ? "eksi " + -t : t) + " derece"; };
 let iceAt = 0, iceWarn = 0;
 async function iceCheck(f) {
@@ -882,7 +915,7 @@ const gapRound = g => VGAP.reduce((a, b) => Math.abs(b - g) < Math.abs(a - g) ? 
 const VSUB = { otoyol: "merge" }; // kaydı henüz yoksa yerine çalınacak eski kayıt
 const VDIST = [2000, 1000, 800, 600, 500, 400, 350, 300, 250, 200, 150, 100, 50];
 const VLIM = [20, 30, 40, 50, 60, 70, 80, 82, 90, 100, 110, 120, 130, 140];
-const VKEYS = [...VDIST.map(d => "i" + d), ...VDIST.map(d => "s" + d), ..."radar seyyar edsRed avgA avgB polis isikU yaya kasis kasisvar radarvar polisvar seyyarvar cukur viraj okul kaza kazab yon isik limsg dikkat kasis2 kasis3 kasis4 kasis5 tunel tunelradar soundoff isikvar isik2 isik3 isik4 otoyol yeni buz hosgeldin".split(" "), ...VGAP.map(g => "a" + g), ...VLIM.map(n => "l" + n), ..."left right slight_left slight_right sharp_left sharp_right straight uturn rb rb1 rb2 rb3 rb4 rbx onr onl offr offl forkr forkl merge arrsoon then ready arrived soundon avgstart avgend prov hosgeldin".split(" ")];
+const VKEYS = [...VDIST.map(d => "i" + d), ...VDIST.map(d => "s" + d), ..."radar seyyar edsRed avgA avgB polis isikU yaya kasis kasisvar radarvar polisvar seyyarvar cukur viraj okul kaza kazab yon isik limsg dikkat kasis2 kasis3 kasis4 kasis5 tunel tunelradar soundoff isikvar isik2 isik3 isik4 otoyol yeni buz hosgeldin hosgeldin2 rotaniz kilometre metre virgul varissicaklik derecehava eksi".split(" "), ...Object.values(WKEY), ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 1000].map(n => "n" + n), ...VGAP.map(g => "a" + g), ...VLIM.map(n => "l" + n), ..."left right slight_left slight_right sharp_left sharp_right straight uturn rb rb1 rb2 rb3 rb4 rbx onr onl offr offl forkr forkl merge arrsoon then ready arrived soundon avgstart avgend prov hosgeldin".split(" ")];
 const vbuf = {}; let vloading = null, vqueue = Promise.resolve(), vEnd = 0;
 function loadVoice() {
   if (vloading) return vloading;
@@ -1297,11 +1330,7 @@ async function routeTo(dest, opt = {}) {
     const j = await r.json();
     if (j.code !== "Ok" || !j.routes || !j.routes.length) throw new Error(j.message || j.code || "rota yok");
     buildNav(j.routes[0], dest);
-    if (!opt.quiet) {
-      speak(["hosgeldin"], "Nilüfer Hanım, navigasyona hoş geldiniz. Yol tarifi alındı.", false, ["ready"]);
-      // varış yerinin havası (sayı ve hava adı değiştiği için telefonun sesiyle okunur)
-      weatherAt(dest[0], dest[1]).then(w => { if (w && nav) speak([], `Varış yerinizde hava ${degTxt(w.t)}, ${WMO(w.c)}.`); });
-    }
+    if (!opt.quiet) greet(dest);
     store.set("dest", dest);
     if (!opt.quiet) { toast(`Rota: ${fmtD(nav.total)}, ${navMin(nav.dur)}.`); setFollow(true); }
   } catch (e) {
@@ -1950,7 +1979,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.54"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.55"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
