@@ -153,7 +153,7 @@ function icOf(c) {
 const userTypes = () => Object.keys(BT).concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
 
 /* ---------- durum ---------- */
-const DEF_SET = { vmode: "rec", voice: "", rate: 1.02, limsg: true, theme: "auto", tol: 6, osm: true, sig: true, sigV: true, vsess: "mix", bump: true, lanes: true, prov: true, sound: false, simV: 100, up: "hdg", tilt: false };
+const DEF_SET = { vmode: "rec", voice: "", rate: 1.02, limsg: true, theme: "auto", tol: 6, osm: true, sig: true, sigV: true, vsess: "solo", bump: true, lanes: true, prov: true, sound: false, simV: 100, up: "hdg", tilt: false };
 let set = Object.assign({}, DEF_SET, store.get("set", {}));
 // haritadaki trafik ışıkları: ayar açıksa 150 m kala sesli
 function applySigV() { T.isik = Object.assign({}, OSMT.isik, { say: set.sigV ? [150] : [] }); }
@@ -162,6 +162,8 @@ setReady = true; applySigV();
 if (!store.get("tiltOff1", false)) { set.tilt = false; store.set("set", set); store.set("tiltOff1", true); }
 // test sürüşü hızı bir kereliğine 100 km/s yapılır
 if (!store.get("sim100", false)) { set.simV = 100; store.set("set", set); store.set("sim100", true); }
+// ses bir kereliğine telefonunuzda çalıştığı bilinen moda alınır (müzik durabilir ama uyarılar her zaman duyulur)
+if (!store.get("solo1", false)) { set.vsess = "solo"; store.set("set", set); store.set("solo1", true); }
 let points = store.get("points", []);
 if (!Array.isArray(points)) points = [];
 // eski iki noktalı "koridor" kayıtları → başlangıç + son tabelası
@@ -898,7 +900,7 @@ const gapRound = g => VGAP.reduce((a, b) => Math.abs(b - g) < Math.abs(a - g) ? 
 const VSUB = { otoyol: "merge" }; // kaydı henüz yoksa yerine çalınacak eski kayıt
 const VDIST = [2000, 1000, 800, 600, 500, 400, 350, 300, 250, 200, 150, 100, 50];
 const VLIM = [20, 30, 40, 50, 60, 70, 80, 82, 90, 100, 110, 120, 130, 140];
-const VKEYS = [...VDIST.map(d => "i" + d), ...VDIST.map(d => "s" + d), ..."radar seyyar edsRed avgA avgB polis isikU yaya kasis kasisvar radarvar polisvar seyyarvar cukur viraj okul kaza kazab yon isik limsg dikkat kasis2 kasis3 kasis4 kasis5 tunel tunelradar soundoff isikvar isik2 isik3 isik4 otoyol yeni buz hosgeldin2 rotaniz kilometre metre virgul varissicaklik derecehava eksi".split(" "), ...Object.values(WKEY), ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 1000].map(n => "n" + n), ...VGAP.map(g => "a" + g), ...VLIM.map(n => "l" + n), ..."left right slight_left slight_right sharp_left sharp_right straight uturn rb rb1 rb2 rb3 rb4 rbx onr onl offr offl forkr forkl merge arrsoon then ready arrived soundon avgstart avgend prov hosgeldin".split(" ")];
+const VKEYS = [...VDIST.map(d => "i" + d), ...VDIST.map(d => "s" + d), ..."radar seyyar edsRed avgA avgB polis isikU yaya kasis kasisvar radarvar polisvar seyyarvar cukur viraj okul kaza kazab yon isik limsg dikkat kasis2 kasis3 kasis4 kasis5 tunel tunelradar soundoff isikvar isik2 isik3 isik4 otoyol yeni buz hosgeldin2 rotaniz kilometre metre virgul varissicaklik derecehava eksi".split(" "), ...Object.values(WKEY), ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 1000].map(n => "n" + n), ...VGAP.map(g => "a" + g), ...VLIM.map(n => "l" + n), ..."left right slight_left slight_right sharp_left sharp_right straight uturn rb rb1 rb2 rb3 rb4 rbx onr onl offr offl forkr forkl merge arrsoon then ready arrived soundon avgstart avgend prov".split(" ")];
 const vbuf = {}; let vloading = null, vqueue = Promise.resolve(), vEnd = 0;
 function loadVoice() {
   if (vloading) return vloading;
@@ -929,13 +931,15 @@ function speak(keys, text, force, alt) {
   if (!set.sound && !force) return;
   keys = keys.filter(Boolean);
   if (set.vmode !== "rec" || !keys.length) { say(text, force); return; }
-  vqueue = vqueue.then(() => loadVoice()).then(() => {
+  vqueue = vqueue.then(() => loadVoice()).then(async () => {
     if (keys.some(k => !vbuf[k]) && alt && alt.every(k => vbuf[k])) keys = alt;
     if (keys.some(k => !vbuf[k] && VSUB[k] && vbuf[VSUB[k]])) keys = keys.map(k => vbuf[k] ? k : VSUB[k] || k);
     if (keys.some(k => !vbuf[k])) { say(text, force); return; }
     // "transient": kısa anons; çalan müzik durmaz, konuşurken kısılır, sonra eski sesine döner
     setSession();
-    try { audio.resume(); } catch (e) { }
+    try { await Promise.race([audio.resume(), new Promise(r => setTimeout(r, 600))]); } catch (e) { }
+    // kayıtlı ses çalamıyorsa (iPhone ses bağlamını açmadıysa) hiç susmasın: telefonun sesiyle söylesin
+    if (audio.state !== "running") { say(text, force); return; }
     let t = Math.max(audio.currentTime + 0.05, vEnd);
     for (const k of keys) { const src = audio.createBufferSource(); src.buffer = vbuf[k]; src.connect(audio.destination); src.start(t); t += vbuf[k].duration + 0.06; }
     vEnd = t + 0.25;
@@ -1758,6 +1762,16 @@ $("segTheme").onclick = e => { const b = e.target.closest("button"); if (!b) ret
 $("segSim").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.simV = +b.dataset.v; saveSet(); if (simRun) { simRun.v = set.simV; renderStatus(); } openMenu(); };
 $("segRate").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.rate = +b.dataset.v; saveSet(); openMenu(); say("300 metre ileride radar. Hız sınırı 82.", true); };
 $("iVoice").onchange = e => { set.voice = e.target.value; saveSet(); say("Merhaba, sesli uyarılar bu sesle okunacak.", true); };
+// Ses denemesi: "Sesli uyarılar açık" der ve durumu yazar (sorun olursa nedenini görmek için)
+$("voiceTest2").onclick = () => {
+  unlockAudio(); loadVoice().then(() => {
+    speak(["soundon"], "Sesli uyarılar açık.", true);
+    setTimeout(() => {
+      const n = Object.keys(vbuf).length;
+      $("voiceDiag").textContent = [set.sound ? "Uyarılar açık" : "Uyarılar KAPALI: alttaki Ses düğmesine basın", "ses: " + (audio ? ({ running: "çalışıyor", suspended: "askıda", interrupted: "kesildi", closed: "kapalı" }[audio.state] || audio.state) : "yok"), `kayıtlar ${n}/${VKEYS.length}`, set.vsess === "solo" ? "sessiz modda da konuşur" : "müzik durmaz (yan tuş sessizdeyse ses yok)"].join(" · ");
+    }, 900);
+  });
+};
 $("voiceTest").onclick = () => { unlockAudio(); speak(["s200", "left"], "200 metre sonra sola dönün, İstanbul yönüne.", true); };
 $("segVsess").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.vsess = b.dataset.v; saveSet(); openMenu(); unlockAudio(); speak(["soundon"], "Sesli uyarılar açık.", true); };
 $("segVmode").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.vmode = b.dataset.v; saveSet(); openMenu(); unlockAudio(); speak(["i300", "radar", "l50"], "300 metre ileride radar. Hız sınırı 50.", true); };
@@ -1965,7 +1979,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.60"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.61"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
