@@ -882,7 +882,7 @@ const gapRound = g => VGAP.reduce((a, b) => Math.abs(b - g) < Math.abs(a - g) ? 
 const VSUB = { otoyol: "merge" }; // kaydı henüz yoksa yerine çalınacak eski kayıt
 const VDIST = [2000, 1000, 800, 600, 500, 400, 350, 300, 250, 200, 150, 100, 50];
 const VLIM = [20, 30, 40, 50, 60, 70, 80, 82, 90, 100, 110, 120, 130, 140];
-const VKEYS = [...VDIST.map(d => "i" + d), ...VDIST.map(d => "s" + d), ..."radar seyyar edsRed avgA avgB polis isikU yaya kasis kasisvar radarvar polisvar seyyarvar cukur viraj okul kaza kazab yon isik limsg dikkat kasis2 kasis3 kasis4 kasis5 tunel tunelradar soundoff isikvar isik2 isik3 isik4 otoyol yeni buz".split(" "), ...VGAP.map(g => "a" + g), ...VLIM.map(n => "l" + n), ..."left right slight_left slight_right sharp_left sharp_right straight uturn rb rb1 rb2 rb3 rb4 rbx onr onl offr offl forkr forkl merge arrsoon then ready arrived soundon avgstart avgend prov hosgeldin".split(" ")];
+const VKEYS = [...VDIST.map(d => "i" + d), ...VDIST.map(d => "s" + d), ..."radar seyyar edsRed avgA avgB polis isikU yaya kasis kasisvar radarvar polisvar seyyarvar cukur viraj okul kaza kazab yon isik limsg dikkat kasis2 kasis3 kasis4 kasis5 tunel tunelradar soundoff isikvar isik2 isik3 isik4 otoyol yeni buz hosgeldin".split(" "), ...VGAP.map(g => "a" + g), ...VLIM.map(n => "l" + n), ..."left right slight_left slight_right sharp_left sharp_right straight uturn rb rb1 rb2 rb3 rb4 rbx onr onl offr offl forkr forkl merge arrsoon then ready arrived soundon avgstart avgend prov hosgeldin".split(" ")];
 const vbuf = {}; let vloading = null, vqueue = Promise.resolve(), vEnd = 0;
 function loadVoice() {
   if (vloading) return vloading;
@@ -1298,7 +1298,7 @@ async function routeTo(dest, opt = {}) {
     if (j.code !== "Ok" || !j.routes || !j.routes.length) throw new Error(j.message || j.code || "rota yok");
     buildNav(j.routes[0], dest);
     if (!opt.quiet) {
-      speak(["ready"], `Rota hazır. ${navKm(nav.total)}, yaklaşık ${navMin(nav.dur)}.`);
+      speak(["hosgeldin"], "Nilüfer Hanım, navigasyona hoş geldiniz. Yol tarifi alındı.", false, ["ready"]);
       // varış yerinin havası (sayı ve hava adı değiştiği için telefonun sesiyle okunur)
       weatherAt(dest[0], dest[1]).then(w => { if (w && nav) speak([], `Varış yerinizde hava ${degTxt(w.t)}, ${WMO(w.c)}.`); });
     }
