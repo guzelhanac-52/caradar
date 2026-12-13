@@ -789,27 +789,8 @@ function numKeys(n) {
   if (o) k.push("n" + o);
   return k;
 }
-async function greet(dest) {
-  const total = nav.total;
-  const [w] = await Promise.all([Promise.race([weatherAt(dest[0], dest[1]), new Promise(r => setTimeout(() => r(null), 4000))]), loadVoice()]);
-  if (!nav) return;
-  const keys = ["hosgeldin2", "rotaniz"]; let txt = "Nilüfer Hanım, navigasyona hoş geldiniz. Rotanız ";
-  if (total < 1000) { const m = Math.max(100, Math.round(total / 100) * 100); keys.push(...numKeys(m), "metre"); txt += m + " metre."; }
-  else if (total < 10000) { const v = Math.round(total / 100) / 10, a = Math.floor(v), b = Math.round((v - a) * 10); keys.push(...numKeys(a)); if (b) keys.push("virgul", ...numKeys(b)); keys.push("kilometre"); txt += String(v).replace(".", ",") + " kilometre."; }
-  else { const v = Math.round(total / 1000); keys.push(...numKeys(v), "kilometre"); txt += v + " kilometre."; }
-  if (w) {
-    const t = Math.round(w.t), cond = WMO(w.c);
-    keys.push("varissicaklik", ...(t < 0 ? ["eksi"] : []), ...numKeys(t), "derecehava", WKEY[cond]);
-    txt += ` Varış yerinde sıcaklık ${degTxt(t).replace(" derece", "")} derece, hava ${cond}.`;
-  }
-  // kayıtlar henüz yoksa: karşılama kaydı + gerisi telefonun sesiyle
-  if (set.vmode === "rec" && keys.some(k => !vbuf[k])) {
-    speak(["hosgeldin2"], "Nilüfer Hanım, navigasyona hoş geldiniz.", false, ["hosgeldin"]);
-    say(txt.replace("Nilüfer Hanım, navigasyona hoş geldiniz. ", ""));
-    return;
-  }
-  speak(keys, txt);
-}
+// Rota başında yalnız karşılama (internet gerektirmez)
+function greet() { speak(["hosgeldin2"], "Nilüfer Hanım, navigasyona hoş geldiniz.", false, ["hosgeldin"]); }
 const degTxt = t => { t = Math.round(t); return (t < 0 ? "eksi " + -t : t) + " derece"; };
 let iceAt = 0, iceWarn = 0;
 async function iceCheck(f) {
@@ -1017,7 +998,7 @@ function onFix(f) {
   if (follow) followTo(v);
   drawOsm();
 
-  corridor(v); provCheck(v); tunnelCheck(v, R); iceCheck(v);
+  corridor(v); provCheck(v); tunnelCheck(v, R);
   // sınır değişmiyorsa (82'deyken yine 82) hız sınırı levhası ne gösterilir ne söylenir
   const items = aheadList(v).filter(i => !(/^(limsg|hizsin)$/.test(i.c.t) && R && i.c.lim != null && +i.c.lim === +R.lim));
   renderHud(v, R, items);
@@ -1331,7 +1312,7 @@ async function routeTo(dest, opt = {}) {
     const j = await r.json();
     if (j.code !== "Ok" || !j.routes || !j.routes.length) throw new Error(j.message || j.code || "rota yok");
     buildNav(j.routes[0], dest);
-    if (!opt.quiet) greet(dest);
+    if (!opt.quiet) greet();
     store.set("dest", dest);
     if (!opt.quiet) { toast(`Rota: ${fmtD(nav.total)}, ${navMin(nav.dur)}.`); setFollow(true); }
   } catch (e) {
@@ -1982,7 +1963,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.57"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.58"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
