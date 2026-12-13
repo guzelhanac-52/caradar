@@ -153,7 +153,7 @@ function icOf(c) {
 const userTypes = () => Object.keys(BT).concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
 
 /* ---------- durum ---------- */
-const DEF_SET = { vmode: "rec", voice: "", rate: 1.02, limsg: true, theme: "auto", tol: 6, osm: true, sig: true, sigV: true, bump: true, lanes: true, prov: true, sound: false, simV: 100, up: "hdg", tilt: false };
+const DEF_SET = { vmode: "rec", voice: "", rate: 1.02, limsg: true, theme: "auto", tol: 6, osm: true, sig: true, sigV: true, vsess: "mix", bump: true, lanes: true, prov: true, sound: false, simV: 100, up: "hdg", tilt: false };
 let set = Object.assign({}, DEF_SET, store.get("set", {}));
 // haritadaki trafik ışıkları: ayar açıksa 150 m kala sesli
 function applySigV() { T.isik = Object.assign({}, OSMT.isik, { say: set.sigV ? [150] : [] }); }
@@ -974,12 +974,13 @@ function beep() {
     o.start(t); o.stop(t + .35); vEnd = Math.max(vEnd, t + .4); releaseAudio();
   } catch (e) { }
 }
-function setSession() { try { if (navigator.audioSession && navigator.audioSession.type !== "transient") navigator.audioSession.type = "transient"; } catch (e) { } }
+// "mix": müzik durmaz (iPhone yan tuşu sessizdeyse uyarılar da duyulmaz); "solo": sessiz modda da konuşur (müzik durur)
+function setSession() { const t = set.vsess === "solo" ? "playback" : "transient"; try { if (navigator.audioSession && navigator.audioSession.type !== t) navigator.audioSession.type = t; } catch (e) { } }
 // Konuşma bitince ses oturumu bırakılır (müzik uygulaması tam sesine döner)
 let relT = null;
 function releaseAudio() {
   clearTimeout(relT);
-  relT = setTimeout(() => { try { if (audio && audio.state === "running" && audio.currentTime >= vEnd - 0.05) audio.suspend(); } catch (e) { } }, Math.max(0, (vEnd - (audio ? audio.currentTime : 0)) * 1000) + 400);
+  // ses bağlamı artık durdurulmuyor: iPhone sonra yeniden başlatmaya izin vermeyebiliyor (hiç ses çıkmıyordu)
 }
 function unlockAudio() {
   setSession();
@@ -1762,6 +1763,7 @@ function openMenu() {
   for (const b of $("segSim").children) b.setAttribute("aria-pressed", +b.dataset.v === set.simV);
   for (const b of $("segUp").children) b.setAttribute("aria-pressed", b.dataset.v === set.up);
   for (const b of $("segVmode").children) b.setAttribute("aria-pressed", b.dataset.v === set.vmode);
+  for (const b of $("segVsess").children) b.setAttribute("aria-pressed", b.dataset.v === set.vsess);
   $("sysVoice").hidden = set.vmode === "rec";
   for (const b of $("segRate").children) b.setAttribute("aria-pressed", Math.abs(+b.dataset.v - (set.rate || 1.02)) < 0.01);
   fillVoices();
@@ -1774,6 +1776,7 @@ $("segSim").onclick = e => { const b = e.target.closest("button"); if (!b) retur
 $("segRate").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.rate = +b.dataset.v; saveSet(); openMenu(); say("300 metre ileride radar. Hız sınırı 82.", true); };
 $("iVoice").onchange = e => { set.voice = e.target.value; saveSet(); say("Merhaba, sesli uyarılar bu sesle okunacak.", true); };
 $("voiceTest").onclick = () => { unlockAudio(); speak(["s200", "left"], "200 metre sonra sola dönün, İstanbul yönüne.", true); };
+$("segVsess").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.vsess = b.dataset.v; saveSet(); openMenu(); unlockAudio(); speak(["soundon"], "Sesli uyarılar açık.", true); };
 $("segVmode").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.vmode = b.dataset.v; saveSet(); openMenu(); unlockAudio(); speak(["i300", "radar", "l50"], "300 metre ileride radar. Hız sınırı 50.", true); };
 $("segUp").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.up = b.dataset.v; saveSet(); applyUp(); if (follow && posView) followTo(posView); openMenu(); };
 
@@ -1979,7 +1982,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.56"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.57"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);

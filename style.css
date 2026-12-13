@@ -361,3 +361,4 @@ html.iosgap #dock,html.iosgap #navFab,html.iosgap #fabCenter,html.iosgap .sheet,
 #sigArrow svg{width:100%;height:100%}
 @keyframes sigBlink{0%{opacity:1}55%{opacity:.12}}
 html.iosgap #sigArrow{position:absolute}
+.hint{font-size:13px;color:var(--mut,#9fb0b8);margin:2px 0 8px}
