@@ -798,7 +798,7 @@ async function iceCheck(f) {
   iceAt = Date.now();
   const w = await weatherAt(f.lat, f.lon);
   if (!w) { iceAt = Date.now() - 8 * 60000; return; } // 2 dk sonra yeniden dene
-  if (w.t < 3 && Date.now() - iceWarn > 60 * 60000) { iceWarn = Date.now(); speak(["buz"], "Dikkat, gizli buzlanma olabilir."); }
+  if (w.t <= 3 && Date.now() - iceWarn > 60 * 60000) { iceWarn = Date.now(); speak(["buz"], "Dikkat, gizli buzlanma olabilir."); }
 }
 
 /* ---------- il sınırı tabelası ---------- */
@@ -998,7 +998,7 @@ function onFix(f) {
   if (follow) followTo(v);
   drawOsm();
 
-  corridor(v); provCheck(v); tunnelCheck(v, R);
+  corridor(v); provCheck(v); tunnelCheck(v, R); iceCheck(v);
   // sınır değişmiyorsa (82'deyken yine 82) hız sınırı levhası ne gösterilir ne söylenir
   const items = aheadList(v).filter(i => !(/^(limsg|hizsin)$/.test(i.c.t) && R && i.c.lim != null && +i.c.lim === +R.lim));
   renderHud(v, R, items);
@@ -1963,7 +1963,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.58"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.59"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
