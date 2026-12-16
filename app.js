@@ -191,7 +191,7 @@ if (points.some(p => p && p.t === "avg")) {
   points = out.map(p => JSON.parse(JSON.stringify(p))); store.set("points", points);
 }
 // Caradar ME haritası (harita/ klasörü): meta, bellekteki karolar, şu anki çevrenin uyarıları
-const HB = { meta: store.get("hMeta", null), tiles: new Map(), pend: new Map(), P: new Map(), on: false, al: [], ver: "", fail: 0, mt: 0 };
+const HB = { meta: store.get("hMeta", null), tiles: new Map(), pend: new Map(), bina: new Map(), bpend: new Map(), P: new Map(), on: false, al: [], ver: "", fail: 0, mt: 0 };
 // Kullanıcının kendi noktaları + haritadan gelen uyarılar (ortalama hız gibi bütün noktalara bakan işler için)
 const allPts = () => HB.on ? points.concat(HB.al) : points;
 let osmNodes = store.get("osmNodes", []); // [id, lat, lon, kind, maxspeed|null, dir|null]
@@ -274,15 +274,30 @@ function hBox(o, P) { // yolun / alanın sınır kutusu (noktalarının hepsi be
   else for (const id of o.n) { const q = P.get(id); if (!q) { all = false; continue; } a = Math.min(a, q[0]); c = Math.max(c, q[0]); b = Math.min(b, q[1]); d = Math.max(d, q[1]); }
   const bb = [a, b, c, d]; if (all) o.bb = bb; return bb;
 }
+// binalar: harita/bina/{k}.json → { b: [[id, enlem0, boylam0, Δenlem, Δboylam, ...]] } (milyonda bir derece, tam sayı)
+function hBina(k) {
+  if (HB.bina.has(k)) return Promise.resolve();
+  if (HB.bpend.has(k)) return HB.bpend.get(k);
+  const pr = fetch("harita/bina/" + k + ".json", { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(j => { const L = [];
+      for (const q of j.b || []) { if (!Array.isArray(q) || q.length < 7) continue; const p = []; let la = 0, lo = 0;
+        for (let i = 1; i + 1 < q.length; i += 2) { la += q[i]; lo += q[i + 1]; p.push([la / 1e6, lo / 1e6]); }
+        L.push({ p, bb: null }); }
+      HB.bina.set(k, L); if (HB.bina.size > 40) for (const x of HB.bina.keys()) { if (HB.bina.size <= 40) break; if (x !== k) HB.bina.delete(x); } })
+    .finally(() => HB.bpend.delete(k));
+  HB.bpend.set(k, pr); return pr;
+}
 async function hDrawTile(cv, co) {
-  const m = HB.meta; if (!m || co.z < HMINZ) return false;
-  const n = 1 << co.z, la1 = hLat(co.y / n), la0 = hLat((co.y + 1) / n), lo0 = hLon(co.x / n), lo1 = hLon((co.x + 1) / n), K = m.kutu;
+  // kendi çizimimiz binalar haritaya girince açılır (meta.bina); o zamana kadar OSM resmi (evler görünsün)
+  const m = HB.meta; if (!m || !Array.isArray(m.bina) || co.z < HMINZ) return false;
+  const z = co.z, n = 1 << z, la1 = hLat(co.y / n), la0 = hLat((co.y + 1) / n), lo0 = hLon(co.x / n), lo1 = hLon((co.x + 1) / n), K = m.kutu;
   if (la1 < K[0] || la0 > K[2] || lo1 < K[1] || lo0 > K[3]) return false;
   const need = hNeed(la0, lo0, la1, lo1).filter(k => m.karolar.includes(k));
-  await Promise.allSettled(need.map(hTile));
+  const bneed = z >= 15 ? hNeedB(la0, lo0, la1, lo1).filter(k => m.bina.includes(k)) : [];
+  await Promise.allSettled(need.map(hTile).concat(bneed.map(hBina)));
   if (HB.meta !== m) return false;
   hTrim(new Set(need));
-  const P = HB.P, z = co.z, f = hWf(z), r = cv.width / 256, c = cv.getContext("2d");
+  const P = HB.P, f = hWf(z), r = cv.width / 256, c = cv.getContext("2d");
   const S = 256 * n, ox = co.x * 256, oy = co.y * 256, X = lon => hMx(lon) * S - ox, Y = lat => hMy(lat) * S - oy;
   const mg = 30 / S * 360; // kenardan taşan çizgiler için pay (derece)
   const hit = bb => !(bb[2] < la0 - mg || bb[0] > la1 + mg || bb[3] < lo0 - mg || bb[1] > lo1 + mg);
@@ -302,6 +317,15 @@ async function hDrawTile(cv, co) {
     const w = (a.bb[3] - a.bb[1]) / 360 * S, h = (hMy(a.bb[0]) - hMy(a.bb[2])) * S; if (w < 2 && h < 2) continue;
     c.beginPath(); a.p.forEach((q, i) => i ? c.lineTo(X(q[1]), Y(q[0])) : c.moveTo(X(q[1]), Y(q[0]))); c.closePath();
     c.fillStyle = renk[a.t] || HALAN[a.t][0]; c.fill();
+  }
+  // binalar (OSM'den bir kez alındı, sonra editörde düzenlenir)
+  if (bneed.length) {
+    c.beginPath();
+    for (const k of bneed) for (const b of HB.bina.get(k) || []) {
+      if (!hit(hBox(b, P))) continue;
+      b.p.forEach((q, i) => i ? c.lineTo(X(q[1]), Y(q[0])) : c.moveTo(X(q[1]), Y(q[0]))); c.closePath();
+    }
+    c.fillStyle = "#d9d0c9"; c.fill(); c.lineWidth = 0.7; c.strokeStyle = "#c4b5aa"; c.stroke();
   }
   // yollar türlerine göre: önce kenar, sonra dolgu (köprüler en üstte)
   c.lineCap = "round"; c.lineJoin = "round";
@@ -586,7 +610,7 @@ async function hMeta(force) {
   } catch (e) { }
   return HB.meta;
 }
-function hDrop() { HB.tiles.clear(); HB.P.clear(); HB.ver = ""; if (typeof hLayer !== "undefined") hLayer.redraw(); }
+function hDrop() { HB.tiles.clear(); HB.P.clear(); HB.bina.clear(); HB.ver = ""; if (typeof hLayer !== "undefined") hLayer.redraw(); }
 const hIn = (lat, lon) => { const k = HB.meta && HB.meta.kutu; return !!k && lat >= k[0] && lat <= k[2] && lon >= k[1] && lon <= k[3]; };
 function hNeed(lat, lon, lat2 = lat, lon2 = lon) {
   const m = HB.meta, s = m.karo || 0.05, have = new Set(m.karolar), out = [];
@@ -611,6 +635,13 @@ function hTags(y) {
   if (y.kopru) t.bridge = "yes";
   if (y.tunel) t.tunnel = "yes";
   return t;
+}
+// binalar ilk köşelerinin karosunda; bir bina birkaç yüz metreden büyük olmaz, komşu karolar yeter
+function hNeedB(la0, lo0, la1, lo1) {
+  const m = HB.meta, s = m.karo || 0.05, out = [], e = 0.005;
+  for (let i = Math.floor((la0 - e - m.kutu[0]) / s); i <= Math.floor((la1 + e - m.kutu[0]) / s); i++)
+    for (let j = Math.floor((lo0 - e - m.kutu[1]) / s); j <= Math.floor((lo1 + e - m.kutu[1]) / s); j++) out.push(i + "_" + j);
+  return out;
 }
 // karo bir kez indirilip sadeleştirilir: yalnız gerekli yollar, noktalar ortak tabloya
 function hEat(k, j) {
@@ -2282,7 +2313,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.63"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.64"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
