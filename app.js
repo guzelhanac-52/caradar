@@ -191,7 +191,7 @@ const HVR = new Map(); // varlık id -> kaç karoda var (karo bellekten atılın
 function edMotorYukle() {
   return Promise.all([import(ED_JS("harita.js")), import(ED_JS("veri.js")), import(ED_JS("nesneler.js"))]).then(([h, v, n]) => {
     if (typeof h.Harita !== "function" || typeof v.Veri !== "function") return;
-    ED = { Harita: h.Harita, Veri: v.Veri, NESNE: n.NESNE || {} }; hvYeni();
+    ED = { Harita: h.Harita, Veri: v.Veri, NESNE: n.NESNE || {}, KATEGORI: n.KATEGORI || {} }; hvYeni();
     try { hLayer.redraw(); drawOsm(true); } catch (e) { }
   }).catch(e => console.warn("editör çizimi yüklenemedi", e));
 }
@@ -745,6 +745,7 @@ async function hMeta(force) {
   if (ch && ch.length) for (const p of ch) {
     let m = p.match(/^harita\/karo\/(.+)\.json$/);
     if (m && HB.tiles.has(m[1])) { hvSil(HB.tiles.get(m[1])); for (const id of HB.tiles.get(m[1]).ids) HB.P.delete(id); HB.tiles.delete(m[1]); degisti = true; }
+    if (p === "harita/ara.json") ARA.d = null;
     m = p.match(/^harita\/bina\/(.+)\.json$/);
     if (m && HB.bina.has(m[1])) { HB.bina.delete(m[1]); degisti = true; }
   }
@@ -2198,6 +2199,7 @@ function cancelSimDraw() { simDraw = null; lySim.clearLayers(); $("pickOk").text
 map.on("click", e => {
   if (!$("addPop").hidden) { setAddPop(false); return; }
   if (!$("favPop").hidden) { setFavPop(false); return; }
+  if (!$("searchPop").hidden) { setAraPop(false); return; }
   if (!simDraw) return;
   simDraw.push([e.latlng.lat, e.latlng.lng]); lySim.clearLayers();
   L.polyline(simDraw, { color: "#1d5bb8", weight: 5, opacity: .7 }).addTo(lySim);
@@ -2421,7 +2423,7 @@ $("placeSet").onclick = e => {
   startPick(`Artı işaretini “${p.ad}” yerine getir, sonra Burası'na bas. (Haritada uzun basmak da olur.)`, c => { places[p.k] = [+c.lat.toFixed(6), +c.lng.toFixed(6)]; savePlaces(); toast(`${p.ad} kaydedildi. Yıldıza basıp tek dokunuşla gidebilirsin.`); });
 };
 function setFavPop(open) {
-  if (open) setAddPop(false);
+  if (open) { setAddPop(false); if (!$("searchPop").hidden) setAraPop(false); }
   $("favPop").hidden = !open; $("bFav").setAttribute("aria-expanded", open);
   document.querySelector(".dock-in").classList.toggle("popopen", open || !$("addPop").hidden);
   if (!open) return;
@@ -2435,6 +2437,108 @@ $("favGrid").onclick = e => { const b = e.target.closest("button"); if (!b) retu
   routeTo(places[b.dataset.k]); };
 $("bFav").onclick = () => setFavPop($("favPop").hidden);
 renderPlaceSet(); drawPlaces();
+
+/* ---------- arama: Caradar haritasındaki yerler ve cadde/sokak adları ----------
+   Dizin editörün yazdığı harita/ara.json'dan (her kayıtta güncellenir). Ada göre ve türe göre arar:
+   "hastane" yazınca bütün hastane türleri, "sağlık" yazınca o kategorinin hepsi; yakından uzağa. */
+const ARA = { d: null, pend: null };
+const trn = s => String(s || "").toLocaleLowerCase("tr").replace(/[ıİ]/g, "i").replace(/ş/g, "s").replace(/ğ/g, "g").replace(/ü/g, "u").replace(/ö/g, "o").replace(/ç/g, "c").replace(/[âà]/g, "a").replace(/[îì]/g, "i").replace(/[ûù]/g, "u").replace(/[^a-z0-9]+/g, " ").trim();
+// sık kullanılan başka sözcükler → tür
+const ARA_ES = { benzin: ["akaryakit"], benzinlik: ["akaryakit"], benzinci: ["akaryakit"], petrol: ["akaryakit"], mazot: ["akaryakit"], yakit: ["akaryakit"], otogaz: ["lpg"],
+  bankamatik: ["atm"], karakol: ["polis"], emniyet: ["polis"], doktor: ["hastane", "devlethast", "sehirhast", "egitimhast", "univhast", "ozelhast", "tipmerkezi", "asm"], acil: ["acilservis", "hastane", "devlethast", "sehirhast", "egitimhast", "univhast", "ozelhast"],
+  market: ["bakkal", "minimarket", "supermarket", "hipermarket"], okul: ["okul", "anaokulu", "ilkokul", "ortaokul", "lise"], yemek: ["restoran", "fastfood"], lokanta: ["restoran"], kahve: ["kafe"],
+  sarj: ["sarj"], park: ["park", "cocukpark"], otobus: ["otogar", "durak"], dolmus: ["durak"], ucak: ["havalimani"], tren: ["tren"], metro: ["metro"], ankaray: ["metro"], tamir: ["servis", "otosanayi"], tamirci: ["servis", "otosanayi"] };
+const ARA_HIZLI = [["akaryakıt", "Akaryakıt"], ["hastane", "Hastane"], ["eczane", "Eczane"], ["otopark", "Otopark"], ["market", "Market"], ["restoran", "Restoran"], ["kafe", "Kafe"], ["atm", "ATM"], ["cami", "Cami"], ["şarj", "Şarj"]];
+function araYukle() {
+  if (ARA.d) return Promise.resolve(ARA.d);
+  if (ARA.pend) return ARA.pend;
+  ARA.pend = hGet("harita/ara.json").then(j => {
+    const L = [];
+    for (const q of (j && j.o) || []) if (Array.isArray(q) && isFinite(q[1]) && isFinite(q[2])) L.push({ t: q[0], lat: +q[1], lon: +q[2], ad: q[3] || "", s: q[4] || null, n: trn(q[3]) });
+    for (const q of (j && j.y) || []) if (Array.isArray(q) && q[0] && isFinite(q[2]) && isFinite(q[3])) L.push({ yol: q[1] || "sokak", lat: +q[2], lon: +q[3], ad: q[0], n: trn(q[0]) });
+    return (ARA.d = L);
+  }).finally(() => { ARA.pend = null; });
+  return ARA.pend;
+}
+// sorguya uyan türler (tür adı, kategori adı ya da eş sözcük)
+function araTurler(nq) {
+  const out = new Set(); if (!ED || nq.length < 2) return out;
+  const N = ED.NESNE, K = ED.KATEGORI || {};
+  for (const [id, t] of Object.entries(N)) {
+    const ta = trn(t.ad), ka = trn((K[t.kat] || {}).ad);
+    if (ta.includes(nq) || (nq.length >= 3 && (ka === nq || ka.split(" ").some(w => w.startsWith(nq) && w.length > 3 && nq.length >= 4)))) out.add(id);
+  }
+  for (const [k, L] of Object.entries(ARA_ES)) if (k === nq || (nq.length >= 4 && k.startsWith(nq))) for (const id of L) if (N[id]) out.add(id);
+  return out;
+}
+function araYap(q) {
+  const nq = trn(q), w = nq.split(" ").filter(Boolean), D = ARA.d || [];
+  if (!w.length) return { tur: [], ad: [], turAd: "" };
+  const o = posView || pos || (() => { const c = map.getCenter(); return { lat: c.lat, lon: c.lng }; })();
+  const dd = x => dist(o.lat, o.lon, x.lat, x.lon);
+  const ts = araTurler(nq);
+  const tur = ts.size ? D.filter(x => x.t && ts.has(x.t)).map(x => [dd(x), x]).sort((a, b) => a[0] - b[0]).slice(0, 30) : [];
+  const seen = new Set(tur.map(r => r[1]));
+  const ad = [];
+  for (const x of D) {
+    if (!x.n || seen.has(x)) continue;
+    if (!w.every(k => x.n.includes(k))) continue;
+    const bas = x.n.startsWith(nq) ? 0 : (" " + x.n).includes(" " + w[0]) ? 1 : 2;
+    ad.push([bas * 1e7 + dd(x), x, dd(x)]);
+  }
+  ad.sort((a, b) => a[0] - b[0]);
+  // uzun yol dizinde birkaç parça: aynı adlı yol 3 km içinde bir kez
+  const yollar = [];
+  const ad2 = [];
+  for (const r of ad) { const x = r[1]; if (x.yol && yollar.some(y => y.n === x.n && dist(y.lat, y.lon, x.lat, x.lon) < 3000)) continue; if (x.yol) yollar.push(x); ad2.push(r); if (ad2.length >= 40) break; }
+  ad.length = 0; ad.push(...ad2);
+  const turAd = ts.size ? [...new Set([...ts].map(id => ED.NESNE[id].ad))].slice(0, 4).join(", ") + (ts.size > 4 ? "…" : "") : "";
+  return { tur, ad: ad.slice(0, 40).map(r => [r[2], r[1]]), turAd };
+}
+const YOL_AD = { otoyol: "Otoyol", sehirlerarasi: "Şehirlerarası yol", anacadde: "Anacadde", cadde: "Cadde", sokak: "Sokak", icyol: "İç yol", ozelicyol: "Özel iç yol", toprak: "Toprak yol", yaya: "Yaya yolu" };
+const yolIc = '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="#5c677d" stroke="#fff" stroke-width="3"/><path d="M15 30l3-20M25 30l-3-20" stroke="#fff" stroke-width="2.4"/><path d="M20 13v3M20 19v3M20 25v3" stroke="#fff" stroke-width="1.6"/></svg>';
+function araSatir(d, x, i) {
+  const N = x.t && ED && ED.NESNE[x.t];
+  const ic = x.yol ? yolIc : ED ? ED.Harita.prototype.pointSvg({ k: "o", t: x.t, s: x.s }) : "";
+  const ad = x.ad || (N ? N.ad : "Yer"), alt = x.yol ? (YOL_AD[x.yol] || "Yol") : (N ? N.ad : x.t) + (x.s === "o" ? " · Özel" : x.s === "v" ? " · Vakıf" : "");
+  return `<button type="button" class="qr" data-i="${i}">${ic}<span><b>${esc(ad)}</b><small>${esc(x.ad ? alt : alt === ad ? "" : alt)}</small></span><em>${fmtD(d)}</em></button>`;
+}
+let araSon = [];
+async function araGoster() {
+  const q = $("qIn").value;
+  $("qChips").hidden = !!q.trim();
+  if (!q.trim()) { $("qRes").innerHTML = ""; return; }
+  if (!ARA.d) { $("qRes").innerHTML = '<div class="empty">Arama dizini yükleniyor…</div>'; try { await araYukle(); } catch (e) { $("qRes").innerHTML = '<div class="empty">Arama dizini alınamadı (internet?).</div>'; return; } if ($("qIn").value !== q) return; }
+  const r = araYap(q); araSon = r.tur.concat(r.ad);
+  let h = "";
+  if (r.tur.length) h += `<div class="qh">Yakındakiler: ${esc(r.turAd)}</div>` + r.tur.map((t, i) => araSatir(t[0], t[1], i)).join("");
+  if (r.ad.length) h += (r.tur.length ? '<div class="qh">Adında geçenler</div>' : "") + r.ad.map((t, i) => araSatir(t[0], t[1], r.tur.length + i)).join("");
+  $("qRes").innerHTML = h || '<div class="empty">Bulunamadı. Başka bir yazımla dene.</div>';
+}
+let araT = null;
+$("qIn").oninput = () => { clearTimeout(araT); araT = setTimeout(araGoster, 180); };
+$("qIn").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(araT); araGoster(); $("qIn").blur(); } };
+$("qChips").innerHTML = ARA_HIZLI.map(([k, a]) => `<button type="button" data-q="${esc(k)}">${esc(a)}</button>`).join("");
+$("qChips").onclick = e => { const b = e.target.closest("button"); if (!b) return; $("qIn").value = b.dataset.q; araGoster(); };
+const lyAra = L.layerGroup().addTo(map);
+$("qRes").onclick = e => {
+  const b = e.target.closest(".qr"); if (!b) return; const r = araSon[+b.dataset.i]; if (!r) return; const x = r[1];
+  setAraPop(false); setFollow(false); map.setView([x.lat, x.lon], Math.max(map.getZoom(), 17));
+  lyAra.clearLayers();
+  const N = x.t && ED && ED.NESNE[x.t], ad = x.ad || (N ? N.ad : "Yer");
+  const mk = L.marker([x.lat, x.lon], { icon: L.divIcon({ className: "pin qpin", iconSize: [34, 34], iconAnchor: [17, 17], html: x.yol ? yolIc : ED.Harita.prototype.pointSvg({ k: "o", t: x.t, s: x.s }) }), zIndexOffset: 800, keyboard: false }).addTo(lyAra);
+  mk.bindPopup(() => { const el = document.createElement("div"); el.innerHTML = `<b>${esc(ad)}</b><small>${esc(x.yol ? YOL_AD[x.yol] || "Yol" : N ? N.ad : "")}</small>`;
+    const g = document.createElement("button"); g.textContent = "Buraya git"; g.onclick = () => { map.closePopup(); lyAra.clearLayers(); routeTo([x.lat, x.lon]); };
+    const k = document.createElement("button"); k.textContent = "Kapat"; k.onclick = () => { map.closePopup(); lyAra.clearLayers(); };
+    el.append(g, k); return el; }).openPopup();
+};
+function setAraPop(open) {
+  if (open) { setFavPop(false); setAddPop(false); }
+  $("searchPop").hidden = !open; $("bSearch").setAttribute("aria-expanded", open);
+  document.querySelector(".dock-in").classList.toggle("popopen", open || !$("addPop").hidden || !$("favPop").hidden);
+  if (open) { araYukle().catch(() => { }); setTimeout(() => $("qIn").focus(), 30); araGoster(); }
+}
+$("bSearch").onclick = () => setAraPop($("searchPop").hidden);
 
 /* ---------- park yeri ----------
    Varınca kendiliğinden kaydedilir; "Yerler"deki "Park ettim" ile de kaydedilir. Haritada P işareti: "Buraya park ettiniz". */
@@ -2465,6 +2569,7 @@ function renderQuick() { $("addGrid").innerHTML = userTypes().map(t => `<button 
 renderQuick();
 function setAddPop(open) {
   if (open && !$("favPop").hidden) { $("favPop").hidden = true; $("bFav").setAttribute("aria-expanded", false); }
+  if (open && !$("searchPop").hidden) { $("searchPop").hidden = true; $("bSearch").setAttribute("aria-expanded", false); }
   $("addPop").hidden = !open; $("bAdd").setAttribute("aria-expanded", open); $("fabAdd").setAttribute("aria-expanded", open);
   document.querySelector(".dock-in").classList.toggle("popopen", open);
   if (open) { renderQuick(); $("addPopH").textContent = pos ? "Bulunduğun yere ekle" : "Türü seç, sonra haritada yerini göster"; }
@@ -2505,7 +2610,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.70"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.71"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 edIkYukle().then(edMotorYukle);
 
@@ -2520,5 +2625,5 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   let reloaded = false, hadCtl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadCtl && !reloaded) { reloaded = true; location.reload(); } });
 }
-window.YR = { get edIk() { return edIk; }, drawOsm, get ED() { return ED; }, T, IC, icOf, vbuf, limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; }, get hb() { return HB; }, hMeta, get ways() { return ways; }, candidates, aheadList, loadArea }; // test için
+window.YR = { araYap, araYukle, get edIk() { return edIk; }, drawOsm, get ED() { return ED; }, T, IC, icOf, vbuf, limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; }, get hb() { return HB; }, hMeta, get ways() { return ways; }, candidates, aheadList, loadArea }; // test için
 }

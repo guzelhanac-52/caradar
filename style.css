@@ -370,3 +370,18 @@ html.iosgap #sigArrow{position:absolute}
 .pin.poi .poi-ad{display:none;position:absolute;top:27px;left:50%;transform:translateX(-50%);white-space:nowrap;font:600 12px system-ui,sans-serif;color:#222;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff}
 #map.z17 .pin.poi .poi-ad{display:block}
 body.night .pin.poi .poi-ad{color:#eee;text-shadow:0 0 3px #000,0 0 3px #000}
+
+/* arama */
+#searchPop #qIn{width:100%;margin-bottom:8px;font-size:16px}
+.qchips{display:flex;flex-wrap:wrap;gap:6px}
+.qchips button{padding:7px 12px;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);border-radius:16px;font-size:13px}
+.qres{max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.qres .qh{font-size:12px;color:var(--muted);margin:6px 2px 2px}
+.qres .empty{color:var(--muted);font-size:13px;padding:6px 2px}
+.qr{display:grid;grid-template-columns:30px 1fr auto;align-items:center;gap:10px;text-align:left;padding:7px 10px;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);border-radius:10px}
+.qr svg{width:30px;height:30px}
+.qr span{display:flex;flex-direction:column;min-width:0}
+.qr b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qr small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qr em{font-style:normal;font-size:12px;color:var(--muted)}
+.pin.qpin svg{width:34px;height:34px;filter:drop-shadow(0 0 4px #ffd21a) drop-shadow(0 2px 3px rgba(0,0,0,.5))}
