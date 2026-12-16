@@ -825,7 +825,7 @@ function hTile(k) {
   if (HB.tiles.has(k)) return Promise.resolve();
   if (HB.pend.has(k)) return HB.pend.get(k);
   const pr = hGet("harita/karo/" + k + ".json")
-    .then(j => hEat(k, j)).finally(() => HB.pend.delete(k));
+    .then(j => { hEat(k, j); if (HB.on) drawOsm(); }).finally(() => HB.pend.delete(k));
   HB.pend.set(k, pr); return pr;
 }
 // bellekte en çok 80 karo (şu an gerekenler hiç atılmaz)
@@ -851,6 +851,24 @@ async function hLoad(lat, lon, force) {
   setOsmState("");
   return true;
 }
+const hTabela = g => ({ id: "l" + g.id, t: "yon", lat: g.lat, lon: g.lon, yon: g.yon, sign: { c: g.c, r: g.r }, hl: Array.isArray(g.hl) && g.hl.length === 2 ? g.hl : null });
+// haritanın ham uyarıları → Caradar'ın nokta biçimi (ışık + ihlal kamerası birleşir)
+function hUyar(al) {
+  // uyarılar Caradar'ın nokta biçimine
+  const red = new Map(), reds = [];
+  for (const a of al) if (a.t === "edsRed") { reds.push(a); if (a.d != null) red.set(a.d, a); }
+  const out = [];
+  for (const a of al) {
+    if (!T[a.t] || T[a.t].user) continue;
+    // ışıkta ihlal kamerası varsa tek uyarı: "kırmızı ışık ihlal sistemi" (kameranın yönü yoksa ışığınki);
+    // aynı kavşağın öbür ışıkları da (50 m içi) ayrıca söylenmez
+    if (a.t === "isik" && a.d != null && red.has(a.d)) { const r = red.get(a.d); if (r.yon == null && a.yon != null) r._yon = a.yon; continue; }
+    if (a.t === "isik" && reds.some(r => dist(a.lat, a.lon, r.lat, r.lon) < 50)) continue;
+    out.push({ id: "h" + a.id, hid: a.id, t: a.t, lat: +a.lat, lon: +a.lon, lim: +a.hiz || null, dir: a.yon ?? null, note: a.not || "", a: a.a, m: a.m, tm: a.tm, hb: 1, src: a, sign: a.sign, hl: a.hl });
+  }
+  for (const o of out) if (o.dir == null && o.src._yon != null) o.dir = o.src._yon;
+  return out;
+}
 function hBuild(lat, lon, need) {
   const P = HB.P, la0 = lat - HNEAR, la1 = lat + HNEAR, lo0 = lon - HNEAR * 1.3, lo1 = lon + HNEAR * 1.3;
   const near = q => q && q[0] > la0 && q[0] < la1 && q[1] > lo0 && q[1] < lo1;
@@ -866,21 +884,9 @@ function hBuild(lat, lon, need) {
       flush();
     }
     for (const a of T0.u) if (near([a.lat, a.lon])) al.push(a);
-    for (const g of T0.l || []) if (near([g.lat, g.lon])) al.push({ id: "l" + g.id, t: "yon", lat: g.lat, lon: g.lon, yon: g.yon, sign: { c: g.c, r: g.r }, hl: Array.isArray(g.hl) && g.hl.length === 2 ? g.hl : null });
+    for (const g of T0.l || []) if (near([g.lat, g.lon])) al.push(hTabela(g));
   }
-  // uyarılar Caradar'ın nokta biçimine
-  const red = new Map(), reds = [];
-  for (const a of al) if (a.t === "edsRed") { reds.push(a); if (a.d != null) red.set(a.d, a); }
-  const out = [];
-  for (const a of al) {
-    if (!T[a.t] || T[a.t].user) continue;
-    // ışıkta ihlal kamerası varsa tek uyarı: "kırmızı ışık ihlal sistemi" (kameranın yönü yoksa ışığınki);
-    // aynı kavşağın öbür ışıkları da (50 m içi) ayrıca söylenmez
-    if (a.t === "isik" && a.d != null && red.has(a.d)) { const r = red.get(a.d); if (r.yon == null && a.yon != null) r._yon = a.yon; continue; }
-    if (a.t === "isik" && reds.some(r => dist(a.lat, a.lon, r.lat, r.lon) < 50)) continue;
-    out.push({ id: "h" + a.id, hid: a.id, t: a.t, lat: +a.lat, lon: +a.lon, lim: +a.hiz || null, dir: a.yon ?? null, note: a.not || "", a: a.a, m: a.m, tm: a.tm, hb: 1, src: a, sign: a.sign, hl: a.hl });
-  }
-  for (const o of out) if (o.dir == null && o.src._yon != null) o.dir = o.src._yon;
+  const out = hUyar(al);
   HB.al = out; HB.on = true;
   ways = nw; wayCenter = [lat, lon]; buildGrid();
   const cams = out.filter(o => T[o.t] && T[o.t].cam).length;
@@ -1733,7 +1739,13 @@ function drawOsm(force) {
   // Caradar haritasının uyarıları (ışık, kasis, yaya geçidi yalnız yakından)
   if (HB.on && map.getZoom() >= 13) {
     const b = map.getBounds().pad(0.2), z = map.getZoom(); let n = 0;
-    for (const a of HB.al) {
+    // araç neredeyse orası değil, ekranda görünen yer: bellekteki karolardan ekrana düşen uyarı ve tabelalar
+    const raw = [];
+    for (const t of HB.tiles.values()) {
+      for (const a of t.u) if (b.contains([a.lat, a.lon])) raw.push(a);
+      for (const g of t.l || []) if (b.contains([g.lat, g.lon])) raw.push(hTabela(g));
+    }
+    for (const a of hUyar(raw)) {
       const small = /^(isik|kasis|yaya)$/.test(a.t);
       if (small && z < 15) continue;
       if ((a.t === "isik" && !set.sig) || (a.t === "kasis" && !set.bump)) continue;
@@ -2493,7 +2505,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.69"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.70"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 edIkYukle().then(edMotorYukle);
 
