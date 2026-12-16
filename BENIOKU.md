@@ -16,6 +16,6 @@ Uyarıların telefonda saklanır, depoya gitmez. Ara ara Uyarılarım → Dosya 
 Harita editöründe (Caradar ME) düzenlenen harita, editördeki "Caradar'a aktar" ile bu depoya `harita/` olarak gelir.
 Kutunun içindeyken (Ankara) yol eşleme (hız sınırı, yol adı, tek yön) ve uyarılar (radar, ışık, kasis, EDS, PTS, bariyer, ortalama hız…) bu haritadan okunur;
 Overpass'a gidilmez. Çevredeki karolar telefonda saklanır, internetsiz de çalışır. Kutunun dışında ya da `harita/` yoksa eskisi gibi OSM.
-Ekrandaki harita resmi (karolar) şimdilik OSM'den.
+Ekrandaki harita da (yakınlık 13 ve üstü) bu veriden, editördeki klasik stille çizilir: yeni eklenen yol hemen görünür. Uzaktan bakınca ve kutu dışında OSM resmi.
 
 Harita ve yol verisi © OpenStreetMap katkıcıları.

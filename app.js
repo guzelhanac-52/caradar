@@ -191,7 +191,7 @@ if (points.some(p => p && p.t === "avg")) {
   points = out.map(p => JSON.parse(JSON.stringify(p))); store.set("points", points);
 }
 // Caradar ME haritası (harita/ klasörü): meta, bellekteki karolar, şu anki çevrenin uyarıları
-const HB = { meta: store.get("hMeta", null), tiles: new Map(), P: new Map(), on: false, al: [], ver: "", fail: 0, mt: 0 };
+const HB = { meta: store.get("hMeta", null), tiles: new Map(), pend: new Map(), P: new Map(), on: false, al: [], ver: "", fail: 0, mt: 0 };
 // Kullanıcının kendi noktaları + haritadan gelen uyarılar (ortalama hız gibi bütün noktalara bakan işler için)
 const allPts = () => HB.on ? points.concat(HB.al) : points;
 let osmNodes = store.get("osmNodes", []); // [id, lat, lon, kind, maxspeed|null, dir|null]
@@ -247,6 +247,127 @@ map.mouseEventToContainerPoint = e => {
 addEventListener("resize", () => setTimeout(() => { sizeMap(); map.invalidateSize(); }, 120));
 
 const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, crossOrigin: true, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+
+/* ---------- Caradar haritasının çizimi (klasik stil, harita editöründeki gibi) ----------
+   Kutunun içinde ve yakınlık 13 ve üstünde OSM karosunun üstüne kendi karomuz çizilir: zemin, alanlar, yollar, kavşak alanları,
+   tek yön okları, yol adları. Renkler editörün TUR / ALAN tablolarından. Dışarıda OSM karosu görünür. */
+const HTS = {
+  yaya: { renk: "#fa8072", kenar: "#ffffff", gen: 3, sira: 1, min: 16, kesik: [5, 4] },
+  ozelicyol: { renk: "#b8b8b8", kenar: "#555555", gen: 5, sira: 2, min: 15, kesik: [8, 5] },
+  toprak: { renk: "#b07a3c", kenar: "#ffffff", gen: 4, sira: 3, min: 14, kesik: [9, 5] },
+  icyol: { renk: "#ffffff", kenar: "#666666", gen: 5, sira: 4, min: 15 },
+  sokak: { renk: "#ffffff", kenar: "#444444", gen: 7, sira: 5, min: 14 },
+  cadde: { renk: "#f3f312", kenar: "#70372f", gen: 9, sira: 6, min: 12 },
+  anacadde: { renk: "#f99806", kenar: "#70372f", gen: 10, sira: 7, min: 10 },
+  sehirlerarasi: { renk: "#dd2f22", kenar: "#70372f", gen: 10, sira: 8, min: 10 },
+  otoyol: { renk: "#cf2081", kenar: "#70372f", gen: 11, sira: 9, min: 9 }
+};
+const HALAN = { tarla: ["#cdebb0", 1], orman: ["#add19e", 2], sanayi: ["#ebdbe8", 3], ticari: ["#f2dad9", 3], askeri: ["#f0c8c0", 3], egitim: ["#fff4c2", 4], saglik: ["#ffe0e6", 4], mezarlik: ["#aacbaf", 5], park: ["#c8facc", 6], spor: ["#aae0cb", 7], su: ["#aad3df", 8] };
+const HZEMIN = "#f2efe9", HMINZ = 13;
+const hMx = lon => (lon + 180) / 360, hMy = lat => { const s = Math.sin(lat * D2R); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
+const hLon = x => x * 360 - 180, hLat = y => R2D * Math.atan(Math.sinh(Math.PI * (1 - 2 * y)));
+const hWf = z => z >= 19 ? 1.6 : z >= 18 ? 1.3 : z >= 17 ? 1 : z >= 16 ? 0.75 : z >= 15 ? 0.55 : z >= 14 ? 0.42 : 0.32;
+function hBox(o, P) { // yolun / alanın sınır kutusu (noktalarının hepsi bellekteyse saklanır)
+  if (o.bb) return o.bb;
+  let a = 90, b = 180, c = -90, d = -180, all = true;
+  if (o.p) for (const q of o.p) { a = Math.min(a, q[0]); c = Math.max(c, q[0]); b = Math.min(b, q[1]); d = Math.max(d, q[1]); }
+  else for (const id of o.n) { const q = P.get(id); if (!q) { all = false; continue; } a = Math.min(a, q[0]); c = Math.max(c, q[0]); b = Math.min(b, q[1]); d = Math.max(d, q[1]); }
+  const bb = [a, b, c, d]; if (all) o.bb = bb; return bb;
+}
+async function hDrawTile(cv, co) {
+  const m = HB.meta; if (!m || co.z < HMINZ) return false;
+  const n = 1 << co.z, la1 = hLat(co.y / n), la0 = hLat((co.y + 1) / n), lo0 = hLon(co.x / n), lo1 = hLon((co.x + 1) / n), K = m.kutu;
+  if (la1 < K[0] || la0 > K[2] || lo1 < K[1] || lo0 > K[3]) return false;
+  const need = hNeed(la0, lo0, la1, lo1).filter(k => m.karolar.includes(k));
+  await Promise.allSettled(need.map(hTile));
+  if (HB.meta !== m) return false;
+  hTrim(new Set(need));
+  const P = HB.P, z = co.z, f = hWf(z), r = cv.width / 256, c = cv.getContext("2d");
+  const S = 256 * n, ox = co.x * 256, oy = co.y * 256, X = lon => hMx(lon) * S - ox, Y = lat => hMy(lat) * S - oy;
+  const mg = 30 / S * 360; // kenardan taşan çizgiler için pay (derece)
+  const hit = bb => !(bb[2] < la0 - mg || bb[0] > la1 + mg || bb[3] < lo0 - mg || bb[1] > lo1 + mg);
+  c.setTransform(r, 0, 0, r, 0, 0);
+  // kutunun dışı boş kalsın (orada OSM görünür)
+  c.save(); c.beginPath(); const bx0 = Math.max(0, X(K[1])), bx1 = Math.min(256, X(K[3])), by0 = Math.max(0, Y(K[2])), by1 = Math.min(256, Y(K[0])); c.rect(bx0, by0, bx1 - bx0, by1 - by0); c.clip();
+  c.fillStyle = HZEMIN; c.fillRect(0, 0, 256, 256);
+  const ways = [], areas = [], kav = [];
+  for (const k of need) { const t = HB.tiles.get(k); if (!t) continue;
+    for (const w of t.r) { if (z < (HTS[w.tur] || HTS.sokak).min) continue; if (hit(hBox(w, P))) ways.push(w); }
+    for (const a of t.a) if (hit(hBox(a, P))) (a.t === "kavsak" ? kav : areas).push(a); }
+  // zemin alanları: küçük sıradan büyüğe, aynı sırada büyük önce
+  const ar = a => (a.bb[2] - a.bb[0]) * (a.bb[3] - a.bb[1]), renk = m.alanRenk || {};
+  areas.sort((p, q) => ((HALAN[p.t] || [0, 0])[1] - (HALAN[q.t] || [0, 0])[1]) || ar(q) - ar(p));
+  for (const a of areas) {
+    if (!HALAN[a.t] && !renk[a.t]) continue;
+    const w = (a.bb[3] - a.bb[1]) / 360 * S, h = (hMy(a.bb[0]) - hMy(a.bb[2])) * S; if (w < 2 && h < 2) continue;
+    c.beginPath(); a.p.forEach((q, i) => i ? c.lineTo(X(q[1]), Y(q[0])) : c.moveTo(X(q[1]), Y(q[0]))); c.closePath();
+    c.fillStyle = renk[a.t] || HALAN[a.t][0]; c.fill();
+  }
+  // yollar türlerine göre: önce kenar, sonra dolgu (köprüler en üstte)
+  c.lineCap = "round"; c.lineJoin = "round";
+  const groups = new Map(), sira = new Map();
+  for (const w of ways) {
+    const key = w.tur + (w.bag ? "|b" : "") + (w.kopru ? "|k" : "") + (w.tunel ? "|t" : "") + (w.izin ? "|i" : "");
+    let g = groups.get(key); if (!g) groups.set(key, g = { tur: w.tur, bag: w.bag, kopru: w.kopru, tunel: w.tunel, izin: w.izin, p: new Path2D() });
+    let first = true;
+    for (const id of w.n) { const q = P.get(id); if (!q) { first = true; continue; } const x = X(q[1]), y = Y(q[0]); if (first) { g.p.moveTo(x, y); first = false; } else g.p.lineTo(x, y); }
+    if (kav.length && !w.bag) { const sr = (HTS[w.tur] || HTS.sokak).sira; for (const id of w.n) if ((sira.get(id) || 0) < sr) sira.set(id, sr); }
+  }
+  const order = [...groups.values()].sort((a, b) => ((HTS[a.tur] || HTS.sokak).sira + (a.kopru ? 20 : 0)) - ((HTS[b.tur] || HTS.sokak).sira + (b.kopru ? 20 : 0)));
+  for (const g of order) { const T = HTS[g.tur] || HTS.sokak; c.lineWidth = T.gen * f * (g.bag ? 0.7 : 1) + (T.kesik ? 1.5 : z >= 16 ? 3 : 2) + (g.kopru ? 2 : 0); c.strokeStyle = g.kopru ? "#000" : g.izin ? "#2f9e44" : T.kenar; c.setLineDash(g.tunel ? [6, 4] : []); c.stroke(g.p); }
+  c.setLineDash([]);
+  for (const g of order) { const T = HTS[g.tur] || HTS.sokak; c.lineWidth = T.gen * f * (g.bag ? 0.7 : 1); c.strokeStyle = T.renk; c.globalAlpha = g.tunel ? 0.6 : 1; c.setLineDash(T.kesik ? T.kesik.map(x => x * Math.max(0.6, f)) : []); c.stroke(g.p); }
+  c.globalAlpha = 1; c.setLineDash([]);
+  // kavşak alanları: kavşaktaki en büyük yolun renginde dolu
+  for (const a of kav) {
+    let sr = 0; for (const id of a.n || []) sr = Math.max(sr, sira.get(id) || 0);
+    const T = Object.values(HTS).find(t => t.sira === sr) || HTS.sokak;
+    c.beginPath(); a.p.forEach((q, i) => i ? c.lineTo(X(q[1]), Y(q[0])) : c.moveTo(X(q[1]), Y(q[0]))); c.closePath();
+    c.fillStyle = T.renk; c.fill(); c.lineWidth = T.gen * f; c.strokeStyle = T.renk; c.stroke();
+  }
+  // tek yön okları
+  if (z >= 17) {
+    c.fillStyle = "rgba(40,40,40,.75)";
+    for (const w of ways) {
+      if (!w.tek) continue; let acc = 30;
+      for (let i = 0; i < w.n.length - 1; i++) {
+        const a = P.get(w.n[i]), b = P.get(w.n[i + 1]); if (!a || !b) continue;
+        const ax = X(a[1]), ay = Y(a[0]), bx = X(b[1]), by = Y(b[0]), L = Math.hypot(bx - ax, by - ay), ang = Math.atan2(by - ay, bx - ax) + (w.tek < 0 ? Math.PI : 0);
+        let t = acc;
+        while (t < L) { const x = ax + (bx - ax) * t / L, y = ay + (by - ay) * t / L;
+          if (x > -10 && y > -10 && x < 266 && y < 266) { c.save(); c.translate(x, y); c.rotate(ang); c.beginPath(); c.moveTo(4, 0); c.lineTo(-3, -3); c.lineTo(-1.5, 0); c.lineTo(-3, 3); c.closePath(); c.fill(); c.restore(); }
+          t += 70; }
+        acc = t - L;
+      }
+    }
+  }
+  // yol adları (karonun içine tam sığanlar)
+  if (z >= 16) {
+    c.font = "600 12px -apple-system, 'Segoe UI', Roboto, Arial, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
+    const boxes = [];
+    for (const w of ways.filter(w => w.ad).sort((a, b) => (HTS[b.tur]?.sira || 0) - (HTS[a.tur]?.sira || 0))) {
+      let best = null, bl = 0;
+      for (let i = 0; i < w.n.length - 1; i++) { const a = P.get(w.n[i]), b = P.get(w.n[i + 1]); if (!a || !b) continue; const s4 = [X(a[1]), Y(a[0]), X(b[1]), Y(b[0])], L = Math.hypot(s4[2] - s4[0], s4[3] - s4[1]); if (L > bl) { bl = L; best = s4; } }
+      const tw = c.measureText(w.ad).width; if (!best || bl < tw + 16) continue;
+      const x = (best[0] + best[2]) / 2, y = (best[1] + best[3]) / 2;
+      let ang = Math.atan2(best[3] - best[1], best[2] - best[0]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
+      const hw = Math.abs(Math.cos(ang)) * tw / 2 + 6, hh = Math.abs(Math.sin(ang)) * tw / 2 + 8, box = [x - hw, y - hh, x + hw, y + hh];
+      if (box[0] < 0 || box[1] < 0 || box[2] > 256 || box[3] > 256 || boxes.some(b => b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1])) continue;
+      boxes.push(box); c.save(); c.translate(x, y); c.rotate(ang);
+      c.lineWidth = 3; c.strokeStyle = "rgba(255,255,255,.9)"; c.strokeText(w.ad, 0, 0); c.fillStyle = "#222"; c.fillText(w.ad, 0, 0); c.restore();
+    }
+  }
+  c.restore();
+  return true;
+}
+const HLayer = L.GridLayer.extend({
+  createTile(co, done) {
+    const cv = document.createElement("canvas"), r = Math.min(2, Math.ceil(window.devicePixelRatio || 1)); cv.width = cv.height = 256 * r;
+    hDrawTile(cv, co).catch(e => console.warn("karo çizimi", e)).then(() => done(null, cv));
+    return cv;
+  }
+});
+const hLayer = new HLayer({ maxZoom: 22, minZoom: HMINZ, updateWhenIdle: true, keepBuffer: 1 }).addTo(map);
 const lyUser = L.layerGroup().addTo(map), lyOsm = L.layerGroup().addTo(map), lySim = L.layerGroup().addTo(map);
 const meIcon = L.divIcon({ className: "me", iconSize: [44, 44], iconAnchor: [22, 22], html: '<svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="#1d5bb8" fill-opacity=".18"/><path d="M22 6 33 36l-11-6-11 6z" fill="#1d5bb8" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>' });
 let meMk = null, accC = null;
@@ -459,18 +580,18 @@ async function hMeta(force) {
       const j = await r.json();
       // tanımadığımız (daha yeni) biçim: kullanma, eldeki haritayla devam
       if (j && j.bicim === "caradar-harita" && (+j.surum || 1) <= HBICIM && Array.isArray(j.kutu) && Array.isArray(j.karolar)) {
-        if (!HB.meta || HB.meta.guncelleme !== j.guncelleme) { HB.meta = j; hDrop(); store.set("hMeta", j); }
+        if (!HB.meta || HB.meta.guncelleme !== j.guncelleme) { const had = !!HB.meta; HB.meta = j; hDrop(); store.set("hMeta", j); if (had) wayCenter = null; }
       }
     } else if (r.status === 404 && HB.meta) { HB.meta = null; hDrop(); store.set("hMeta", null); }
   } catch (e) { }
   return HB.meta;
 }
-function hDrop() { HB.tiles.clear(); HB.P.clear(); HB.ver = ""; }
+function hDrop() { HB.tiles.clear(); HB.P.clear(); HB.ver = ""; if (typeof hLayer !== "undefined") hLayer.redraw(); }
 const hIn = (lat, lon) => { const k = HB.meta && HB.meta.kutu; return !!k && lat >= k[0] && lat <= k[2] && lon >= k[1] && lon <= k[3]; };
-function hNeed(lat, lon) {
+function hNeed(lat, lon, lat2 = lat, lon2 = lon) {
   const m = HB.meta, s = m.karo || 0.05, have = new Set(m.karolar), out = [];
-  for (let i = Math.floor((lat - HR - m.kutu[0]) / s); i <= Math.floor((lat + HR - m.kutu[0]) / s); i++)
-    for (let j = Math.floor((lon - HR - m.kutu[1]) / s); j <= Math.floor((lon + HR - m.kutu[1]) / s); j++)
+  for (let i = Math.floor((lat - HR - m.kutu[0]) / s); i <= Math.floor((lat2 + HR - m.kutu[0]) / s); i++)
+    for (let j = Math.floor((lon - HR - m.kutu[1]) / s); j <= Math.floor((lon2 + HR - m.kutu[1]) / s); j++)
       if (have.has(i + "_" + j)) out.push(i + "_" + j);
   return out;
 }
@@ -493,16 +614,28 @@ function hTags(y) {
 }
 // karo bir kez indirilip sadeleştirilir: yalnız gerekli yollar, noktalar ortak tabloya
 function hEat(k, j) {
-  const ids = [], w = [], u = [];
+  const ids = [], w = [], u = [], r = [], a = [];
   for (const n of j.n || []) if (Array.isArray(n) && n.length >= 3) { HB.P.set(n[0], [+n[1], +n[2]]); ids.push(n[0]); }
-  for (const y of j.y || []) { const t = y && Array.isArray(y.n) && hTags(y); if (t) w.push({ id: y.id, t, n: y.n }); }
-  for (const a of j.u || []) if (a && a.t && isFinite(a.lat) && isFinite(a.lon)) u.push(a);
-  HB.tiles.set(k, { ids, w, u });
+  for (const y of j.y || []) {
+    if (!y || !Array.isArray(y.n)) continue;
+    const t = hTags(y); if (t) w.push({ id: y.id, t, n: y.n });
+    r.push({ n: y.n, tur: HTS[y.tur] ? y.tur : "sokak", bag: !!y.bag, kopru: !!y.kopru, tunel: !!y.tunel, izin: !!y.izin && y.tur === "ozelicyol", tek: y.tek === 1 || y.tek === -1 ? y.tek : 0, ad: y.ad ? String(y.ad) : "" });
+  }
+  for (const x of j.u || []) if (x && x.t && isFinite(x.lat) && isFinite(x.lon)) u.push(x);
+  for (const x of j.a || []) if (x && Array.isArray(x.p) && x.p.length >= 3) a.push(x);
+  HB.tiles.set(k, { ids, w, u, r, a });
 }
-async function hTile(k) {
-  const r = await fetch("harita/karo/" + k + ".json", { cache: "no-cache" });
-  if (!r.ok) throw new Error("HTTP " + r.status);
-  hEat(k, await r.json());
+function hTile(k) {
+  if (HB.tiles.has(k)) return Promise.resolve();
+  if (HB.pend.has(k)) return HB.pend.get(k);
+  const pr = fetch("harita/karo/" + k + ".json", { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(j => hEat(k, j)).finally(() => HB.pend.delete(k));
+  HB.pend.set(k, pr); return pr;
+}
+// bellekte en çok 80 karo (şu an gerekenler hiç atılmaz)
+function hTrim(keep) {
+  if (HB.tiles.size <= 80) return;
+  for (const [k, t] of HB.tiles) { if (HB.tiles.size <= 80) break; if (!keep.has(k)) { for (const id of t.ids) HB.P.delete(id); HB.tiles.delete(k); } }
 }
 async function hLoad(lat, lon, force) {
   const m = await hMeta(force);
@@ -516,8 +649,7 @@ async function hLoad(lat, lon, force) {
     if (res.some(x => x.status === "rejected")) HB.fail = Date.now();
     if (!need.some(k => HB.tiles.has(k))) { setOsmState(""); return false; } // hiç karo yok: OSM
   }
-  // bellekte en çok 40 karo
-  if (HB.tiles.size > 40) for (const [k, t] of HB.tiles) { if (HB.tiles.size <= 40) break; if (!need.includes(k)) { for (const id of t.ids) HB.P.delete(id); HB.tiles.delete(k); } }
+  hTrim(new Set(need));
   hBuild(lat, lon, need);
   if (need.some(k => !HB.tiles.has(k))) wayCenter = null; // eksik karo: biraz sonra yeniden denenir
   setOsmState("");
@@ -1954,6 +2086,7 @@ $("simGo").onclick = () => { $("sMenu").hidden = true; beginSimDraw(); };
 $("simStop").onclick = () => { $("sMenu").hidden = true; stopSim(); };
 // Ekrandaki harita karolarını önbellekten silip yeniden indir (yeni OSM düzenlemeleri görünsün)
 async function refreshTiles() {
+  hLayer.redraw();
   try {
     const c = await caches.open("cr-tiles-v1");
     await Promise.all(Object.values(tiles._tiles || {}).map(t => t.el && t.el.src && c.delete(t.el.src)));
@@ -2149,7 +2282,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.62"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.63"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
