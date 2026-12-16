@@ -191,7 +191,7 @@ if (points.some(p => p && p.t === "avg")) {
   points = out.map(p => JSON.parse(JSON.stringify(p))); store.set("points", points);
 }
 // Caradar ME haritası (harita/ klasörü): meta, bellekteki karolar, şu anki çevrenin uyarıları
-const HB = { meta: store.get("hMeta", null), tiles: new Map(), pend: new Map(), bina: new Map(), bpend: new Map(), P: new Map(), on: false, al: [], ver: "", fail: 0, mt: 0 };
+const HB = { meta: store.get("hMeta", null), tiles: new Map(), pend: new Map(), bina: new Map(), bpend: new Map(), blist: store.get("hBina", null), P: new Map(), on: false, al: [], ver: "", fail: 0, mt: 0 };
 // Kullanıcının kendi noktaları + haritadan gelen uyarılar (ortalama hız gibi bütün noktalara bakan işler için)
 const allPts = () => HB.on ? points.concat(HB.al) : points;
 let osmNodes = store.get("osmNodes", []); // [id, lat, lon, kind, maxspeed|null, dir|null]
@@ -288,12 +288,12 @@ function hBina(k) {
   HB.bpend.set(k, pr); return pr;
 }
 async function hDrawTile(cv, co) {
-  // kendi çizimimiz binalar haritaya girince açılır (meta.bina); o zamana kadar OSM resmi (evler görünsün)
-  const m = HB.meta; if (!m || !Array.isArray(m.bina) || co.z < HMINZ) return false;
+  // kendi çizimimiz binalar haritaya girince açılır (bina/liste.json); o zamana kadar OSM resmi (evler görünsün)
+  const m = HB.meta, bl = HB.blist; if (!m || !bl || !bl.length || co.z < HMINZ) return false;
   const z = co.z, n = 1 << z, la1 = hLat(co.y / n), la0 = hLat((co.y + 1) / n), lo0 = hLon(co.x / n), lo1 = hLon((co.x + 1) / n), K = m.kutu;
   if (la1 < K[0] || la0 > K[2] || lo1 < K[1] || lo0 > K[3]) return false;
   const need = hNeed(la0, lo0, la1, lo1).filter(k => m.karolar.includes(k));
-  const bneed = z >= 15 ? hNeedB(la0, lo0, la1, lo1).filter(k => m.bina.includes(k)) : [];
+  const bneed = z >= 15 ? hNeedB(la0, lo0, la1, lo1).filter(k => bl.includes(k)) : [];
   await Promise.allSettled(need.map(hTile).concat(bneed.map(hBina)));
   if (HB.meta !== m) return false;
   hTrim(new Set(need));
@@ -607,6 +607,13 @@ async function hMeta(force) {
         if (!HB.meta || HB.meta.guncelleme !== j.guncelleme) { const had = !!HB.meta; HB.meta = j; hDrop(); store.set("hMeta", j); if (had) wayCenter = null; }
       }
     } else if (r.status === 404 && HB.meta) { HB.meta = null; hDrop(); store.set("hMeta", null); }
+  } catch (e) { }
+  // binaların listesi ayrı dosyada (harita/bina/liste.json)
+  try {
+    const r = await fetch("harita/bina/liste.json", { cache: "no-cache" });
+    const l = r.ok ? await r.json() : r.status === 404 ? null : HB.blist;
+    const nl = l && (+l.surum || 1) <= 1 && Array.isArray(l.karolar) ? l.karolar : null;
+    if (JSON.stringify(nl) !== JSON.stringify(HB.blist)) { HB.blist = nl; HB.bina.clear(); store.set("hBina", nl); hLayer.redraw(); }
   } catch (e) { }
   return HB.meta;
 }
@@ -2313,7 +2320,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.64"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.65"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
