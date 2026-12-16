@@ -362,3 +362,11 @@ html.iosgap #dock,html.iosgap #navFab,html.iosgap #fabCenter,html.iosgap .sheet,
 @keyframes sigBlink{0%{opacity:1}55%{opacity:.12}}
 html.iosgap #sigArrow{position:absolute}
 .hint{font-size:13px;color:var(--mut,#9fb0b8);margin:2px 0 8px}
+
+/* Caradar haritasının yerleri (POI): editördeki simge; yakından adı da görünür */
+.pin.poi{width:26px;height:26px}
+.pin.poi .poi-w{position:relative;width:26px;height:26px}
+.pin.poi svg{width:26px;height:26px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.4))}
+.pin.poi .poi-ad{display:none;position:absolute;top:27px;left:50%;transform:translateX(-50%);white-space:nowrap;font:600 12px system-ui,sans-serif;color:#222;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff}
+#map.z17 .pin.poi .poi-ad{display:block}
+body.night .pin.poi .poi-ad{color:#eee;text-shadow:0 0 3px #000,0 0 3px #000}

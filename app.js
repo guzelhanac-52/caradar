@@ -89,7 +89,9 @@ function signSvg(sg, wMin) {
 }
 let signMini = sg => { const c = SGCOL[(sg && sg.c) || "g"] || SGCOL.g, r = (sg && sg.r && sg.r[0]) || { a: "u" };
   return `<svg viewBox="0 0 40 40"><rect x="1.5" y="5" width="37" height="30" rx="4" fill="${c.bg}" stroke="${sg && sg.c === "w" ? "#111" : "#fff"}" stroke-width="2"/>${sgArrow(r.a, 11, 20, 15, c.fg)}<path d="M20 15.5h13M20 20h11M20 24.5h13" stroke="${c.fg}" stroke-width="2.4" stroke-linecap="round"/></svg>`; };
-const signSpeech = sg => (sg.r || []).filter(r => r && r.t).map(r => `${r.t} ${(SGARR[r.a] || SGARR.u).sa}`).join(", ");
+const signSpeech = sg => { const rows = (sg.r || []).filter(r => r && r.t); if (!rows.length) return "";
+  const a = rows[0].a || "u"; if (rows.every(r => (r.a || "u") === a)) return `${rows.map(r => r.t).join(", ")}: ${(SGARR[a] || SGARR.u).sa}`;
+  return rows.map(r => `${r.t} ${(SGARR[r.a] || SGARR.u).sa}`).join(", "); };
 IC.yon = signMini({ c: "g", r: [{ a: "r" }] });
 
 const IMG_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
@@ -181,6 +183,33 @@ function edIkUygula(m) {
   if (typeof sgColUi === "function") sgColUi();
   try { drawUser(); for (const mk of osmMk.values()) lyOsm.removeLayer(mk); osmMk.clear(); drawOsm(true); } catch (e) { }
 }
+/* Tek harita: Caradar haritayı editörün kendi çizim koduyla (js/harita.js, veri.js) çizer.
+   Editörde çizim nasıl değişirse Caradar'da da öyle görünür. Dosyalar gelmezse Caradar'ın eski çizimi kalır. */
+const ED_JS = f => new URL(f, ED_IKON).href;
+let ED = null, HV = null;
+const HVR = new Map(); // varlık id -> kaç karoda var (karo bellekten atılınca son kopyası silinir)
+function edMotorYukle() {
+  return Promise.all([import(ED_JS("harita.js")), import(ED_JS("veri.js")), import(ED_JS("nesneler.js"))]).then(([h, v, n]) => {
+    if (typeof h.Harita !== "function" || typeof v.Veri !== "function") return;
+    ED = { Harita: h.Harita, Veri: v.Veri, NESNE: n.NESNE || {} }; hvYeni();
+    try { hLayer.redraw(); drawOsm(true); } catch (e) { }
+  }).catch(e => console.warn("editör çizimi yüklenemedi", e));
+}
+function hvYeni() { if (!ED) return; HV = new ED.Veri(); HVR.clear(); HV.meta = HB.meta; hvStil(); for (const t of HB.tiles.values()) { t.hv = 0; hvEkle(t); } }
+function hvStil() { if (HV) { HV.meta = HB.meta; HV._set({ id: -1, k: "s", renk: Object.assign({}, (HB.meta && HB.meta.alanRenk) || {}) }); } }
+function hvIds(j) { const o = []; for (const n of j.n || []) if (Array.isArray(n)) o.push(n[0]); for (const k of ["y", "u", "l", "o", "r", "a"]) for (const x of j[k] || []) if (x && x.id != null) o.push(x.id); return o; }
+function hvEkle(t) {
+  if (!HV || !t || !t.j || t.hv) return; t.hv = 1;
+  try {
+    HV.loadTile(t.j);
+    for (const y of t.j.y || []) { const w = y && HV.e.get(y.id); if (w && w.k === "y") HV._idxWay(w); }
+  } catch (e) { console.warn("karo okunamadı", e); }
+  for (const id of hvIds(t.j)) HVR.set(id, (HVR.get(id) || 0) + 1);
+}
+function hvSil(t) {
+  if (!HV || !t || !t.hv) return; t.hv = 0;
+  for (const id of hvIds(t.j).reverse()) { const c = (HVR.get(id) || 0) - 1; if (c > 0) HVR.set(id, c); else { HVR.delete(id); try { HV._del(id); } catch (e) { } } }
+}
 function edIkYukle(yeni) { return import(ED_IKON + (yeni ? "?v=" + Date.now().toString(36) : "")).then(edIkUygula).catch(() => { }); }
 // Noktaya özel simge: ortalama hız levhaları kendi sınırını gösterir
 function limOf(c) {
@@ -203,7 +232,7 @@ function icOf(c) {
 const userTypes = () => Object.keys(BT).concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
 
 /* ---------- durum ---------- */
-const DEF_SET = { vmode: "rec", voice: "", rate: 1.02, limsg: true, theme: "auto", tol: 6, osm: true, sig: true, sigV: true, vsess: "solo", bump: true, lanes: true, prov: true, sound: false, simV: 100, up: "hdg", tilt: false };
+const DEF_SET = { poi: true, vmode: "rec", voice: "", rate: 1.02, limsg: true, theme: "auto", tol: 6, osm: true, sig: true, sigV: true, vsess: "solo", bump: true, lanes: true, prov: true, sound: false, simV: 100, up: "hdg", tilt: false };
 let set = Object.assign({}, DEF_SET, store.get("set", {}));
 // haritadaki trafik ışıkları: ayar açıksa 150 m kala sesli
 function applySigV() { T.isik = Object.assign({}, OSMT.isik, { say: set.sigV ? [150] : [] }); }
@@ -349,6 +378,7 @@ async function hDrawTile(cv, co) {
   await Promise.allSettled(need.map(hTile).concat(bneed.map(hBina)));
   if (HB.meta !== m) return false;
   hTrim(new Set(need));
+  if (ED && HV) { for (const k of need) hvEkle(HB.tiles.get(k)); return hCiz(cv, co, bneed); }
   const P = HB.P, f = hWf(z), r = cv.width / 256, c = cv.getContext("2d");
   const S = 256 * n, ox = co.x * 256, oy = co.y * 256, X = lon => hMx(lon) * S - ox, Y = lat => hMy(lat) * S - oy;
   const mg = 30 / S * 360; // kenardan taşan çizgiler için pay (derece)
@@ -436,6 +466,27 @@ async function hDrawTile(cv, co) {
   c.restore();
   return true;
 }
+// editörün çizim kodu bu karoya: Harita'nın yöntemleri 256 px'lik karo için kurulmuş bir görünümle çağrılır
+function hCiz(cv, co, bneed) {
+  const z = co.z, n = 1 << z, r = cv.width / 256, K = HB.meta.kutu, S = 256 * n;
+  const X = lon => hMx(lon) * S - co.x * 256, Y = lat => hMy(lat) * S - co.y * 256;
+  const bina = new Map();
+  for (const k of bneed) { const L = HB.bina.get(k); if (!L) continue;
+    if (!L.m) { for (const b of L) { b.m = b.p.map(q => [hMx(q[1]), hMy(q[0])]); const xs = b.m.map(q => q[0]), ys = b.m.map(q => q[1]); b.b = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; } L.m = 1; }
+    bina.set(k, L); }
+  const V = Object.create(ED.Harita.prototype);
+  Object.assign(V, { fg: cv, dpr: r, w: 256, h: 256, z, cx: (co.x + 0.5) / n, cy: (co.y + 0.5) / n, v: HV, st: {}, bina, alanOpak: 1, onizleme: false, tamIcinde: true,
+    goster: { yol: true, icyol: true, uyari: false, tabela: false, isik: false, nesne: false, alan: true, ad: true, tel: false },
+    redraw() { }, drawVertices() { }, drawPoints() { }, drawOverlay() { } }); // uyarı, tabela ve yerler Caradar'da işaret olarak (dik dursun, dokunulsun)
+  const c = cv.getContext("2d"); c.setTransform(r, 0, 0, r, 0, 0);
+  // kutunun dışı boş kalsın (orada OSM görünür)
+  const bx0 = Math.max(0, X(K[1])), bx1 = Math.min(256, X(K[3])), by0 = Math.max(0, Y(K[2])), by1 = Math.min(256, Y(K[0]));
+  c.save(); c.beginPath(); c.rect(bx0, by0, bx1 - bx0, by1 - by0); c.clip();
+  V.drawFg();
+  c.setTransform(r, 0, 0, r, 0, 0); c.globalCompositeOperation = "destination-over"; c.fillStyle = HZEMIN; c.fillRect(0, 0, 256, 256);
+  c.restore(); c.globalCompositeOperation = "source-over";
+  return true;
+}
 const HLayer = L.GridLayer.extend({
   createTile(co, done) {
     const cv = document.createElement("canvas"), r = Math.min(2, Math.ceil(window.devicePixelRatio || 1)); cv.width = cv.height = 256 * r;
@@ -443,6 +494,7 @@ const HLayer = L.GridLayer.extend({
     return cv;
   }
 });
+map.on("zoomend", () => $("map").classList.toggle("z17", map.getZoom() >= 17));
 const hLayer = new HLayer({ maxZoom: 22, minZoom: HMINZ, updateWhenIdle: true, keepBuffer: 1 }).addTo(map);
 const lyUser = L.layerGroup().addTo(map), lyOsm = L.layerGroup().addTo(map), lySim = L.layerGroup().addTo(map);
 const meIcon = L.divIcon({ className: "me", iconSize: [44, 44], iconAnchor: [22, 22], html: '<svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="#1d5bb8" fill-opacity=".18"/><path d="M22 6 33 36l-11-6-11 6z" fill="#1d5bb8" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>' });
@@ -692,7 +744,7 @@ async function hMeta(force) {
   let degisti = false;
   if (ch && ch.length) for (const p of ch) {
     let m = p.match(/^harita\/karo\/(.+)\.json$/);
-    if (m && HB.tiles.has(m[1])) { for (const id of HB.tiles.get(m[1]).ids) HB.P.delete(id); HB.tiles.delete(m[1]); degisti = true; }
+    if (m && HB.tiles.has(m[1])) { hvSil(HB.tiles.get(m[1])); for (const id of HB.tiles.get(m[1]).ids) HB.P.delete(id); HB.tiles.delete(m[1]); degisti = true; }
     m = p.match(/^harita\/bina\/(.+)\.json$/);
     if (m && HB.bina.has(m[1])) { HB.bina.delete(m[1]); degisti = true; }
   }
@@ -702,7 +754,7 @@ async function hMeta(force) {
     if (j && j.bicim === "caradar-harita" && (+j.surum || 1) <= HBICIM && Array.isArray(j.kutu) && Array.isArray(j.karolar)) {
       if (!HB.meta || JSON.stringify(HB.meta) !== JSON.stringify(j)) {
         const katD = !HB.meta || ["uyariTurleri", "yolTurleri", "alanTurleri"].some(k => JSON.stringify(HB.meta[k]) !== JSON.stringify(j[k]));
-        degisti = degisti || !!HB.meta; HB.meta = j; store.set("hMeta", j);
+        degisti = degisti || !!HB.meta; HB.meta = j; store.set("hMeta", j); hvStil();
         if (katD) { hKat = j.uyariTurleri || []; edIkYukle(1); buildTypes(); hKatUygula(j); drawUser(); for (const mk of osmMk.values()) lyOsm.removeLayer(mk); osmMk.clear(); }
       }
     }
@@ -720,7 +772,7 @@ async function hMeta(force) {
 // açıkken dakikada bir, uygulamaya dönünce hemen bak
 setInterval(() => { if (!document.hidden) hMeta(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) hMeta(); });
-function hDrop() { HB.tiles.clear(); HB.P.clear(); HB.bina.clear(); HB.ver = ""; if (typeof hLayer !== "undefined") hLayer.redraw(); }
+function hDrop() { HB.tiles.clear(); HB.P.clear(); HB.bina.clear(); HB.ver = ""; if (typeof hvYeni === "function") hvYeni(); if (typeof hLayer !== "undefined") hLayer.redraw(); }
 const hIn = (lat, lon) => { const k = HB.meta && HB.meta.kutu; return !!k && lat >= k[0] && lat <= k[2] && lon >= k[1] && lon <= k[3]; };
 function hNeed(lat, lon, lat2 = lat, lon2 = lon) {
   const m = HB.meta, s = m.karo || 0.05, have = new Set(m.karolar), out = [];
@@ -765,7 +817,9 @@ function hEat(k, j) {
   }
   for (const x of j.u || []) if (x && x.t && isFinite(x.lat) && isFinite(x.lon)) u.push(x);
   for (const x of j.a || []) if (x && Array.isArray(x.p) && x.p.length >= 3) a.push(x);
-  HB.tiles.set(k, { ids, w, u, r, a });
+  const l = (j.l || []).filter(x => x && isFinite(x.lat) && isFinite(x.lon) && Array.isArray(x.r));
+  const o = (j.o || []).filter(x => x && x.t && isFinite(x.lat) && isFinite(x.lon));
+  const t = { ids, w, u, r, a, l, o, j }; HB.tiles.set(k, t); hvEkle(t);
 }
 function hTile(k) {
   if (HB.tiles.has(k)) return Promise.resolve();
@@ -777,7 +831,7 @@ function hTile(k) {
 // bellekte en çok 80 karo (şu an gerekenler hiç atılmaz)
 function hTrim(keep) {
   if (HB.tiles.size <= 80) return;
-  for (const [k, t] of HB.tiles) { if (HB.tiles.size <= 80) break; if (!keep.has(k)) { for (const id of t.ids) HB.P.delete(id); HB.tiles.delete(k); } }
+  for (const [k, t] of HB.tiles) { if (HB.tiles.size <= 80) break; if (!keep.has(k)) { hvSil(t); for (const id of t.ids) HB.P.delete(id); HB.tiles.delete(k); } }
 }
 async function hLoad(lat, lon, force) {
   const m = await hMeta(force);
@@ -812,6 +866,7 @@ function hBuild(lat, lon, need) {
       flush();
     }
     for (const a of T0.u) if (near([a.lat, a.lon])) al.push(a);
+    for (const g of T0.l || []) if (near([g.lat, g.lon])) al.push({ id: "l" + g.id, t: "yon", lat: g.lat, lon: g.lon, yon: g.yon, sign: { c: g.c, r: g.r }, hl: Array.isArray(g.hl) && g.hl.length === 2 ? g.hl : null });
   }
   // uyarılar Caradar'ın nokta biçimine
   const red = new Map(), reds = [];
@@ -823,7 +878,7 @@ function hBuild(lat, lon, need) {
     // aynı kavşağın öbür ışıkları da (50 m içi) ayrıca söylenmez
     if (a.t === "isik" && a.d != null && red.has(a.d)) { const r = red.get(a.d); if (r.yon == null && a.yon != null) r._yon = a.yon; continue; }
     if (a.t === "isik" && reds.some(r => dist(a.lat, a.lon, r.lat, r.lon) < 50)) continue;
-    out.push({ id: "h" + a.id, hid: a.id, t: a.t, lat: +a.lat, lon: +a.lon, lim: +a.hiz || null, dir: a.yon ?? null, note: a.not || "", a: a.a, m: a.m, tm: a.tm, hb: 1, src: a });
+    out.push({ id: "h" + a.id, hid: a.id, t: a.t, lat: +a.lat, lon: +a.lon, lim: +a.hiz || null, dir: a.yon ?? null, note: a.not || "", a: a.a, m: a.m, tm: a.tm, hb: 1, src: a, sign: a.sign, hl: a.hl });
   }
   for (const o of out) if (o.dir == null && o.src._yon != null) o.dir = o.src._yon;
   HB.al = out; HB.on = true;
@@ -1006,7 +1061,8 @@ function candidates() {
   }
   if (HB.on) for (const a of HB.al) {
     if ((a.t === "isik" && !set.sig) || (a.t === "kasis" && !set.bump) || (a.t === "okul" && noSchool)) continue;
-    out.push({ key: a.id, t: a.t, lat: a.lat, lon: a.lon, lim: a.lim || limOf(a), note: a.note, dir: a.dir, hb: 1, src: a });
+    if (a.hl && nav && !onRoute(a.hl[0], a.hl[1], null, 25)) continue; // kollu tabela: rota o kola sapmıyorsa gösterme
+    out.push({ key: a.id, t: a.t, lat: a.lat, lon: a.lon, lim: a.lim || limOf(a), note: a.note, dir: a.dir, hb: 1, src: a, p: a.sign ? { id: a.id, sign: a.sign } : undefined });
   }
   for (const n of osmNodes) {
     const kind = n[3];
@@ -1682,12 +1738,25 @@ function drawOsm(force) {
       if (small && z < 15) continue;
       if ((a.t === "isik" && !set.sig) || (a.t === "kasis" && !set.bump)) continue;
       if (!b.contains([a.lat, a.lon])) continue;
-      if (nav && !onRoute(a.lat, a.lon, a.dir, ROUTE_TOL_USER)) continue;
+      if (nav && (!onRoute(a.lat, a.lon, a.dir, ROUTE_TOL_USER) || (a.hl && !onRoute(a.hl[0], a.hl[1], null, 25)))) continue;
       if (++n > 400) break;
       want.add(a.id); if (osmMk.has(a.id)) continue;
       const mk = L.marker([a.lat, a.lon], { icon: pinIcon(icOf(a)), keyboard: false }).addTo(lyOsm);
       mk.bindPopup(() => { const el = document.createElement("div"); const lm = a.lim || limOf(a); el.innerHTML = `<b>${esc(T[a.t] ? T[a.t].ad : a.t)}${lm ? " · " + lm : ""}</b>${a.note ? `<div>${esc(a.note)}</div>` : ""}<small>Caradar haritasından${a.dir != null ? " · tek yönde uyarır" : ""}. Değiştirmek için harita editörü.</small>`; return el; });
       osmMk.set(a.id, mk);
+    }
+  }
+  // Caradar haritasının yerleri (hastane, otogar…): editördeki simgenin aynısı, yakınlığı da editördeki gibi
+  if (HB.on && ED && set.poi !== false && map.getZoom() >= 13) {
+    const b = map.getBounds().pad(0.2), z = map.getZoom(); let n = 0;
+    for (const t of HB.tiles.values()) for (const o of t.o || []) {
+      if (n > 300) break;
+      const N = ED.NESNE[o.t]; if (z < (N && N.z != null ? N.z : 16) || !b.contains([o.lat, o.lon])) continue;
+      n++; const key = "o:" + o.id; want.add(key); if (osmMk.has(key)) continue;
+      const ad = o.ad ? String(o.ad) : "";
+      const mk = L.marker([o.lat, o.lon], { icon: L.divIcon({ className: "pin poi", iconSize: [26, 26], iconAnchor: [13, 13], html: `<div class="poi-w">${ED.Harita.prototype.pointSvg(Object.assign({ k: "o" }, o))}${ad ? `<span class="poi-ad">${esc(ad)}</span>` : ""}</div>` }), keyboard: false }).addTo(lyOsm);
+      mk.bindPopup(() => { const el = document.createElement("div"); el.innerHTML = `<b>${esc(ad || (N && N.ad) || "Yer")}</b>${ad && N ? `<div>${esc(N.ad)}</div>` : ""}<small>Caradar haritasından</small>`; return el; });
+      osmMk.set(key, mk);
     }
   }
   if (set.limsg && map.getZoom() >= 15) {
@@ -2198,7 +2267,7 @@ function openMenu() {
   $("sysVoice").hidden = set.vmode === "rec";
   for (const b of $("segRate").children) b.setAttribute("aria-pressed", Math.abs(+b.dataset.v - (set.rate || 1.02)) < 0.01);
   fillVoices();
-  $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oSigV").checked = set.sigV; $("oBump").checked = set.bump; $("oLimsg").checked = set.limsg; $("oLanes").checked = set.lanes; $("oProv").checked = set.prov;
+  $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oSigV").checked = set.sigV; $("oBump").checked = set.bump; $("oPoi").checked = set.poi !== false; $("oLimsg").checked = set.limsg; $("oLanes").checked = set.lanes; $("oProv").checked = set.prov;
   if (!$("osmInfo").textContent) $("osmInfo").textContent = osmNodes.length ? `Kayıtlı OSM noktası: ${osmNodes.length}. Yol verisi konum gelince indirilir.` : "Harita verisi konum gelince indirilir.";
   $("sMenu").hidden = false;
 }
@@ -2223,7 +2292,7 @@ $("segUp").onclick = e => { const b = e.target.closest("button"); if (!b) return
 
 $("oProv").onchange = e => { set.prov = e.target.checked; saveSet(); };
 $("oSigV").onchange = e => { set.sigV = e.target.checked; saveSet(); buildTypes(); };
-for (const [id, k] of [["oOsm", "osm"], ["oSig", "sig"], ["oBump", "bump"], ["oLanes", "lanes"], ["oLimsg", "limsg"]]) $(id).onchange = e => { set[k] = e.target.checked; saveSet(); lyOsm.clearLayers(); osmMk.clear(); drawOsm(true); };
+for (const [id, k] of [["oOsm", "osm"], ["oSig", "sig"], ["oBump", "bump"], ["oPoi", "poi"], ["oLanes", "lanes"], ["oLimsg", "limsg"]]) $(id).onchange = e => { set[k] = e.target.checked; saveSet(); lyOsm.clearLayers(); osmMk.clear(); drawOsm(true); };
 $("simGo").onclick = () => { $("sMenu").hidden = true; beginSimDraw(); };
 $("simStop").onclick = () => { $("sMenu").hidden = true; stopSim(); };
 // Ekrandaki harita karolarını önbellekten silip yeniden indir (yeni OSM düzenlemeleri görünsün)
@@ -2424,9 +2493,9 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.68"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.69"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
-edIkYukle();
+edIkYukle().then(edMotorYukle);
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
 renderStatus();
@@ -2439,5 +2508,5 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   let reloaded = false, hadCtl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadCtl && !reloaded) { reloaded = true; location.reload(); } });
 }
-window.YR = { get edIk() { return edIk; }, T, IC, icOf, vbuf, limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; }, get hb() { return HB; }, hMeta, get ways() { return ways; }, candidates, aheadList, loadArea }; // test için
+window.YR = { get edIk() { return edIk; }, drawOsm, get ED() { return ED; }, T, IC, icOf, vbuf, limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; }, get hb() { return HB; }, hMeta, get ways() { return ways; }, candidates, aheadList, loadArea }; // test için
 }
