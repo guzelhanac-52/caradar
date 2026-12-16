@@ -12,4 +12,10 @@ OSM haritası üzerinde kendi radar, polis, kasis, çukur, viraj, okul, tehlike 
 
 Güncelleme: değişen dosyayı depoya yeniden yükle; uygulamayı iki kez kapatıp açınca yenisi gelir.
 Uyarıların telefonda saklanır, depoya gitmez. Ara ara Uyarılarım → Dosya indir ile yedek al.
+## Caradar haritası (Ankara)
+Harita editöründe (Caradar ME) düzenlenen harita, editördeki "Caradar'a aktar" ile bu depoya `harita/` olarak gelir.
+Kutunun içindeyken (Ankara) yol eşleme (hız sınırı, yol adı, tek yön) ve uyarılar (radar, ışık, kasis, EDS, PTS, bariyer, ortalama hız…) bu haritadan okunur;
+Overpass'a gidilmez. Çevredeki karolar telefonda saklanır, internetsiz de çalışır. Kutunun dışında ya da `harita/` yoksa eskisi gibi OSM.
+Ekrandaki harita resmi (karolar) şimdilik OSM'den.
+
 Harita ve yol verisi © OpenStreetMap katkıcıları.
