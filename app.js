@@ -130,6 +130,10 @@ const T = {}; var setReady = false;
 let ctypes = store.get("types", []), typeOv = store.get("typeOv", {});
 if (!Array.isArray(ctypes)) ctypes = []; if (!typeOv || typeof typeOv !== "object") typeOv = {};
 const sayFor = (range, cam) => cam ? [Math.round(range * 0.67 / 50) * 50, Math.round(range * 0.28 / 50) * 50] : [Math.round(range * 0.67 / 50) * 50];
+// Editörün tür kataloğu (meta.json → uyariTurleri): Caradar'ın tanımadığı yeni türler buradan öğrenilir (simge, ad, ses, menzil)
+let hKat = (store.get("hMeta", null) || {}).uyariTurleri || [];
+// editörden gelen simge resim olarak gösterilir (içindeki kod çalışmaz)
+const katIc = svg => `<svg viewBox="0 0 40 40"><image href="data:image/svg+xml;charset=utf-8,${encodeURIComponent(String(svg || "").replace(/^<svg(?![^>]*xmlns=)/, '<svg xmlns="http://www.w3.org/2000/svg"'))}" x="0" y="0" width="40" height="40"/></svg>`;
 function buildTypes() {
   for (const k of Object.keys(T)) delete T[k];
   for (const [id, b] of Object.entries(BT)) {
@@ -142,6 +146,11 @@ function buildTypes() {
     T[c.id] = { id: c.id, ad: c.ad, ses: c.ad.toLocaleLowerCase("tr"), ic: c.img ? imgIcon(c.img) : (SHAPES[c.shape] || SHAPES.tri).mk(esc(c.txt || "!")), range, voice, say: voice ? sayFor(range, false) : [], hot: Math.round(range * 0.45), lim: !!c.lim, user: 1 };
   }
   for (const [id, b] of Object.entries(HT)) T[id] = Object.assign({}, b, { id, voice: true, say: sayFor(b.range, b.cam), hot: Math.round(b.range * 0.45), map: 1 });
+  for (const k of Array.isArray(hKat) ? hKat : []) {
+    if (!k || typeof k.id !== "string" || !/^[\w-]{1,30}$/.test(k.id) || T[k.id] || OSMT[k.id]) continue;
+    const range = Math.max(50, Math.min(3000, +k.menzil || 400)), cam = k.kamera ? 1 : 0, ad = String(k.ad || k.id).slice(0, 60);
+    T[k.id] = { id: k.id, ad, ses: String(k.ses || ad).toLocaleLowerCase("tr").slice(0, 60), ic: k.svg ? katIc(k.svg) : IC.kaza, range, cam, lim: !!k.lim, voice: true, say: sayFor(range, cam), hot: Math.round(range * 0.45), map: 1, kat: 1 };
+  }
   Object.assign(T, OSMT);
   if (typeof applySigV === "function" && setReady) applySigV();
 }
@@ -266,6 +275,20 @@ const HTS = {
 };
 const HALAN = { tarla: ["#cdebb0", 1], orman: ["#add19e", 2], sanayi: ["#ebdbe8", 3], ticari: ["#f2dad9", 3], askeri: ["#f0c8c0", 3], egitim: ["#fff4c2", 4], saglik: ["#ffe0e6", 4], mezarlik: ["#aacbaf", 5], park: ["#c8facc", 6], spor: ["#aae0cb", 7], su: ["#aad3df", 8] };
 const HZEMIN = "#f2efe9", HMINZ = 13;
+// editörün yol ve alan türleri (renk, kalınlık, sıra): katalog kendi tablomuzun üstüne yazılır, yeni tür de eklenir
+const HTUR = { otoyol: "motorway", sehirlerarasi: "trunk", anacadde: "primary", cadde: "secondary", sokak: "residential" };
+const HKAT_YOL = new Set();
+function hKatUygula(m) {
+  if (!m) return;
+  for (const t of Array.isArray(m.yolTurleri) ? m.yolTurleri : []) {
+    if (!t || typeof t.id !== "string") continue;
+    const o = HTS[t.id] || {};
+    HTS[t.id] = { renk: t.renk || o.renk || "#ffffff", kenar: t.kenar || o.kenar || "#444444", gen: +t.gen || o.gen || 6, sira: +t.sira || o.sira || 5, min: +t.min || o.min || 14, kesik: Array.isArray(t.kesik) ? t.kesik : o.kesik };
+    if (t.arac && !HTUR[t.id]) HKAT_YOL.add(t.id);
+  }
+  for (const t of Array.isArray(m.alanTurleri) ? m.alanTurleri : []) if (t && typeof t.id === "string" && t.renk) HALAN[t.id] = [t.renk, +t.sira || (HALAN[t.id] || [0, 5])[1]];
+}
+hKatUygula(store.get("hMeta", null));
 const hMx = lon => (lon + 180) / 360, hMy = lat => { const s = Math.sin(lat * D2R); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
 const hLon = x => x * 360 - 180, hLat = y => R2D * Math.atan(Math.sinh(Math.PI * (1 - 2 * y)));
 const hWf = z => z >= 19 ? 1.6 : z >= 18 ? 1.3 : z >= 17 ? 1 : z >= 16 ? 0.75 : z >= 15 ? 0.55 : z >= 14 ? 0.42 : 0.32;
@@ -595,7 +618,6 @@ function ingest(j, lat, lon) {
    Harita editöründe düzenlenip "Caradar'a aktar" ile bu depoya kopyalanır (biçim: harita/BICIM.md).
    Kutunun içindeyken yol eşleme ve uyarılar buradan; karolar telefonda saklanır (sw.js), internetsiz de çalışır. */
 const HBICIM = 1; // okuyabildiğimiz en yüksek biçim sürümü
-const HTUR = { otoyol: "motorway", sehirlerarasi: "trunk", anacadde: "primary", cadde: "secondary", sokak: "residential" };
 const HR = 0.1, HNEAR = 0.03; // 0,1° çevredeki karolar okunur (uzun yollar için); 0,03° çevredeki yollar kullanılır
 /* Harita doğrudan editörün deposundan (caradar-harita) okunur: editörde Kaydet'e basınca 1 dakika içinde Caradar'a gelir.
    Dakikada bir son kayda bakılır (değişmediyse GitHub kısa "aynı" cevabı verir, sınırdan sayılmaz);
@@ -629,8 +651,11 @@ async function hGet(path) {
   }
   if (hit) return hit.json();
   if (HB.src && !want) { const e = new Error("yok: " + path); e.yok = true; throw e; }
-  // son çare: Caradar sitesindeki eski kopya (eski "Caradar'a aktar")
-  const r = await fetch(path, { cache: "no-cache" }); if (!r.ok) { const e = new Error("HTTP " + r.status); e.yok = r.status === 404; throw e; } return r.json();
+  // GitHub'ın sayaç sınırı dolduysa (saatte 60 soru): deponun son halini doğrudan oku (birkaç dakika gecikmeli olabilir)
+  const r = await fetch(`https://raw.githubusercontent.com/${HREPO}/main/${path}`); if (!r.ok) { const e = new Error("HTTP " + r.status); e.yok = r.status === 404; throw e; }
+  const txt = await r.text(), j = JSON.parse(txt);
+  if (c) c.put(key, new Response(txt, { headers: { "content-type": "application/json", "x-blob": "" } })).catch(() => { });
+  return j;
 }
 async function hMeta(force) {
   if (!force && HB.mt && Date.now() - HB.mt < 60000) return HB.meta;
@@ -647,7 +672,11 @@ async function hMeta(force) {
     const j = await hGet("harita/meta.json");
     // tanımadığımız (daha yeni) biçim: kullanma, eldeki haritayla devam
     if (j && j.bicim === "caradar-harita" && (+j.surum || 1) <= HBICIM && Array.isArray(j.kutu) && Array.isArray(j.karolar)) {
-      if (!HB.meta || HB.meta.guncelleme !== j.guncelleme) { degisti = degisti || !!HB.meta; HB.meta = j; store.set("hMeta", j); }
+      if (!HB.meta || JSON.stringify(HB.meta) !== JSON.stringify(j)) {
+        const katD = !HB.meta || ["uyariTurleri", "yolTurleri", "alanTurleri"].some(k => JSON.stringify(HB.meta[k]) !== JSON.stringify(j[k]));
+        degisti = degisti || !!HB.meta; HB.meta = j; store.set("hMeta", j);
+        if (katD) { hKat = j.uyariTurleri || []; buildTypes(); hKatUygula(j); drawUser(); for (const mk of osmMk.values()) lyOsm.removeLayer(mk); osmMk.clear(); }
+      }
     }
   } catch (e) { if (e.yok && HB.meta) { HB.meta = null; hDrop(); store.set("hMeta", null); } }
   // binaların listesi ayrı dosyada (harita/bina/liste.json)
@@ -676,6 +705,7 @@ function hNeed(lat, lon, lat2 = lat, lon2 = lon) {
 function hTags(y) {
   let hw = HTUR[y.tur];
   if (!hw && y.tur === "ozelicyol" && y.izin) hw = "service"; // giriş iznim var
+  if (!hw && HKAT_YOL.has(y.tur)) hw = "unclassified"; // editöre sonradan eklenen, arabayla girilen yol türü
   if (!hw) return null;
   if (y.bag && hw !== "residential" && hw !== "service") hw += "_link";
   const t = { highway: hw };
@@ -1029,11 +1059,11 @@ function speakFor(items, f, roadLim) {
       // hız aşımı sesli söylenmez (şimdilik)
       const ik = ITEMK[it.c.t];
       // İlk uyarı "Dikkat, ileride … var." biçiminde (kasis, radar, polis, seyyar); sonrakiler mesafeli
-      const DV = { kasis: ["kasisvar", "Dikkat, yolda kasis var."], radar: ["radarvar", "Dikkat, ileride sabit radar var."], polis: ["polisvar", "Dikkat, ileride polis kontrol noktası var."], seyyar: ["seyyarvar", "Dikkat, ileride sık uygulanan seyyar radar noktası var."], kazab: ["kazab", "Dikkat, sık kaza yapılan bölge."], isik: ["isikvar", "Dikkat, ileride trafik ışığı var."], edsRed: ["edsRedvar", "Dikkat, ileride kırmızı ışık ihlal sistemi var."], pts: ["ptsvar", "Dikkat, ileride plaka takip sistemi var."], bariyer: ["bariyervar", "Dikkat, ileride bariyer var."] }[ik];
+      const DV = { kasis: ["kasisvar", "Dikkat, yolda kasis var."], radar: ["radarvar", "Dikkat, ileride sabit radar var."], polis: ["polisvar", "Dikkat, ileride polis kontrol noktası var."], seyyar: ["seyyarvar", "Dikkat, ileride sık uygulanan seyyar radar noktası var."], kazab: ["kazab", "Dikkat, sık kaza yapılan bölge."], isik: ["isikvar", "Dikkat, ileride trafik ışığı var."], edsRed: ["edsRedvar", "Dikkat, ileride kırmızı ışık ihlal sistemi var."], pts: ["ptsvar", "Dikkat, ileride plaka takip sistemi var."], bariyer: ["bariyervar", "Dikkat, ileride bariyer var."] }[ik] || (ty.kat ? [null, `Dikkat, ileride ${ty.ses} var.`] : null);
       if (DV && !spoken.has("dv:" + it.c.key) && !ty.custom && !sg) {
         spoken.set("dv:" + it.c.key, Date.now());
         const lk = it.c.lim ? limKey(it.c.lim) : null;
-        speak([DV[0], lk], DV[1] + (it.c.lim ? ` Hız sınırı ${it.c.lim}.` : ""), false, ik === "kazab" ? ["kaza"] : ik === "isik" || ik === "edsRed" ? [it.d > 60 ? distKey("i", it.d) : null, ik].filter(Boolean) : null); return;
+        speak(DV[0] ? [DV[0], lk] : [], DV[1] + (it.c.lim ? ` Hız sınırı ${it.c.lim}.` : ""), false, ik === "kazab" ? ["kaza"] : ik === "isik" || ik === "edsRed" ? [it.d > 60 ? distKey("i", it.d) : null, ik].filter(Boolean) : null); return;
       }
       speak(ik && !ty.custom ? [it.d > 60 ? distKey("i", it.d) : null, ik, it.c.lim ? limKey(it.c.lim) : null] : [], s.charAt(0).toUpperCase() + s.slice(1));
     });
@@ -2366,7 +2396,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.66"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.67"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
