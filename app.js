@@ -191,8 +191,10 @@ if (points.some(p => p && p.t === "avg")) {
   points = out.map(p => JSON.parse(JSON.stringify(p))); store.set("points", points);
 }
 // Caradar ME haritası (harita/ klasörü): meta, bellekteki karolar, şu anki çevrenin uyarıları
-const HB = { meta: store.get("hMeta", null), tiles: new Map(), pend: new Map(), bina: new Map(), bpend: new Map(), blist: store.get("hBina", null), P: new Map(), on: false, al: [], ver: "", fail: 0, mt: 0 };
+const HB = { meta: store.get("hMeta", null), tiles: new Map(), pend: new Map(), bina: new Map(), bpend: new Map(), blist: store.get("hBina", null), src: store.get("hSrc", null), P: new Map(), on: false, al: [], ver: "", fail: 0, mt: 0 };
 // Kullanıcının kendi noktaları + haritadan gelen uyarılar (ortalama hız gibi bütün noktalara bakan işler için)
+// harita doğrudan editörün deposundan; src: { sha: son kayıt, blobs: { dosya yolu: içerik kimliği } }
+const HREPO = "guzelhanac-52/caradar-harita", HCACHE = "cr-harita-v1";
 const allPts = () => HB.on ? points.concat(HB.al) : points;
 let osmNodes = store.get("osmNodes", []); // [id, lat, lon, kind, maxspeed|null, dir|null]
 if (!Array.isArray(osmNodes)) osmNodes = [];
@@ -278,7 +280,7 @@ function hBox(o, P) { // yolun / alanın sınır kutusu (noktalarının hepsi be
 function hBina(k) {
   if (HB.bina.has(k)) return Promise.resolve();
   if (HB.bpend.has(k)) return HB.bpend.get(k);
-  const pr = fetch("harita/bina/" + k + ".json", { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+  const pr = hGet("harita/bina/" + k + ".json")
     .then(j => { const L = [];
       for (const q of j.b || []) { if (!Array.isArray(q) || q.length < 7) continue; const p = []; let la = 0, lo = 0;
         for (let i = 1; i + 1 < q.length; i += 2) { la += q[i]; lo += q[i + 1]; p.push([la / 1e6, lo / 1e6]); }
@@ -595,28 +597,72 @@ function ingest(j, lat, lon) {
 const HBICIM = 1; // okuyabildiğimiz en yüksek biçim sürümü
 const HTUR = { otoyol: "motorway", sehirlerarasi: "trunk", anacadde: "primary", cadde: "secondary", sokak: "residential" };
 const HR = 0.1, HNEAR = 0.03; // 0,1° çevredeki karolar okunur (uzun yollar için); 0,03° çevredeki yollar kullanılır
-async function hMeta(force) {
-  if (!force && HB.mt && Date.now() - HB.mt < 10 * 60000) return HB.meta;
-  HB.mt = Date.now();
+/* Harita doğrudan editörün deposundan (caradar-harita) okunur: editörde Kaydet'e basınca 1 dakika içinde Caradar'a gelir.
+   Dakikada bir son kayda bakılır (değişmediyse GitHub kısa "aynı" cevabı verir, sınırdan sayılmaz);
+   yalnız değişen dosyalar indirilir, hepsi telefonda saklanır (internetsiz de çalışır). */
+async function hSync() {
   try {
-    const r = await fetch("harita/meta.json", { cache: "no-cache" });
-    if (r.ok) {
-      const j = await r.json();
-      // tanımadığımız (daha yeni) biçim: kullanma, eldeki haritayla devam
-      if (j && j.bicim === "caradar-harita" && (+j.surum || 1) <= HBICIM && Array.isArray(j.kutu) && Array.isArray(j.karolar)) {
-        if (!HB.meta || HB.meta.guncelleme !== j.guncelleme) { const had = !!HB.meta; HB.meta = j; hDrop(); store.set("hMeta", j); if (had) wayCenter = null; }
-      }
-    } else if (r.status === 404 && HB.meta) { HB.meta = null; hDrop(); store.set("hMeta", null); }
-  } catch (e) { }
+    const r = await fetch(`https://api.github.com/repos/${HREPO}/commits/main`, { cache: "no-cache", headers: { Accept: "application/vnd.github+json" } });
+    if (!r.ok) return null;
+    const c = await r.json();
+    if (HB.src && HB.src.sha === c.sha) return [];
+    const t = await (await fetch(`https://api.github.com/repos/${HREPO}/git/trees/${c.commit.tree.sha}?recursive=1`, { headers: { Accept: "application/vnd.github+json" } })).json();
+    if (!t || !Array.isArray(t.tree) || t.truncated) return null;
+    const blobs = {}; for (const e of t.tree) if (e.type === "blob" && e.path.startsWith("harita/")) blobs[e.path] = e.sha;
+    if (!blobs["harita/meta.json"]) return null;
+    const old = (HB.src && HB.src.blobs) || {};
+    HB.src = { sha: c.sha, blobs }; store.set("hSrc", HB.src);
+    return Object.keys(blobs).filter(p => old[p] !== blobs[p]).concat(Object.keys(old).filter(p => !(p in blobs)));
+  } catch (e) { return null; }
+}
+// harita dosyası: telefondaki kopya güncelse o, değilse depodan indirilip saklanır; internet yoksa eldeki
+async function hGet(path) {
+  const want = HB.src && HB.src.blobs[path], key = new URL("hv/" + path, location.href).href;
+  let c = null, hit = null;
+  try { c = await caches.open(HCACHE); hit = await c.match(key); } catch (e) { }
+  if (hit && (!want || hit.headers.get("x-blob") === want)) return hit.json();
+  if (want) {
+    try {
+      const r = await fetch(`https://raw.githubusercontent.com/${HREPO}/${HB.src.sha}/${path}`);
+      if (r.ok) { const txt = await r.text(); const j = JSON.parse(txt); if (c) c.put(key, new Response(txt, { headers: { "content-type": "application/json", "x-blob": want } })).catch(() => { }); return j; }
+    } catch (e) { }
+  }
+  if (hit) return hit.json();
+  if (HB.src && !want) { const e = new Error("yok: " + path); e.yok = true; throw e; }
+  // son çare: Caradar sitesindeki eski kopya (eski "Caradar'a aktar")
+  const r = await fetch(path, { cache: "no-cache" }); if (!r.ok) { const e = new Error("HTTP " + r.status); e.yok = r.status === 404; throw e; } return r.json();
+}
+async function hMeta(force) {
+  if (!force && HB.mt && Date.now() - HB.mt < 60000) return HB.meta;
+  HB.mt = Date.now();
+  const ch = await hSync();
+  let degisti = false;
+  if (ch && ch.length) for (const p of ch) {
+    let m = p.match(/^harita\/karo\/(.+)\.json$/);
+    if (m && HB.tiles.has(m[1])) { for (const id of HB.tiles.get(m[1]).ids) HB.P.delete(id); HB.tiles.delete(m[1]); degisti = true; }
+    m = p.match(/^harita\/bina\/(.+)\.json$/);
+    if (m && HB.bina.has(m[1])) { HB.bina.delete(m[1]); degisti = true; }
+  }
+  try {
+    const j = await hGet("harita/meta.json");
+    // tanımadığımız (daha yeni) biçim: kullanma, eldeki haritayla devam
+    if (j && j.bicim === "caradar-harita" && (+j.surum || 1) <= HBICIM && Array.isArray(j.kutu) && Array.isArray(j.karolar)) {
+      if (!HB.meta || HB.meta.guncelleme !== j.guncelleme) { degisti = degisti || !!HB.meta; HB.meta = j; store.set("hMeta", j); }
+    }
+  } catch (e) { if (e.yok && HB.meta) { HB.meta = null; hDrop(); store.set("hMeta", null); } }
   // binaların listesi ayrı dosyada (harita/bina/liste.json)
   try {
-    const r = await fetch("harita/bina/liste.json", { cache: "no-cache" });
-    const l = r.ok ? await r.json() : r.status === 404 ? null : HB.blist;
+    let l = null; try { l = await hGet("harita/bina/liste.json"); } catch (e) { if (!e.yok) throw e; }
     const nl = l && (+l.surum || 1) <= 1 && Array.isArray(l.karolar) ? l.karolar : null;
-    if (JSON.stringify(nl) !== JSON.stringify(HB.blist)) { HB.blist = nl; HB.bina.clear(); store.set("hBina", nl); hLayer.redraw(); }
+    if (JSON.stringify(nl) !== JSON.stringify(HB.blist)) { HB.blist = nl; HB.bina.clear(); store.set("hBina", nl); degisti = true; }
   } catch (e) { }
+  // editörde kaydedilen değişiklik: yollar, uyarılar ve harita resmi yenilenir
+  if (degisti) { wayCenter = null; hLayer.redraw(); if (pos) loadArea(pos.lat, pos.lon); }
   return HB.meta;
 }
+// açıkken dakikada bir, uygulamaya dönünce hemen bak
+setInterval(() => { if (!document.hidden) hMeta(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) hMeta(); });
 function hDrop() { HB.tiles.clear(); HB.P.clear(); HB.bina.clear(); HB.ver = ""; if (typeof hLayer !== "undefined") hLayer.redraw(); }
 const hIn = (lat, lon) => { const k = HB.meta && HB.meta.kutu; return !!k && lat >= k[0] && lat <= k[2] && lon >= k[1] && lon <= k[3]; };
 function hNeed(lat, lon, lat2 = lat, lon2 = lon) {
@@ -666,7 +712,7 @@ function hEat(k, j) {
 function hTile(k) {
   if (HB.tiles.has(k)) return Promise.resolve();
   if (HB.pend.has(k)) return HB.pend.get(k);
-  const pr = fetch("harita/karo/" + k + ".json", { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+  const pr = hGet("harita/karo/" + k + ".json")
     .then(j => hEat(k, j)).finally(() => HB.pend.delete(k));
   HB.pend.set(k, pr); return pr;
 }
@@ -2320,7 +2366,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.65"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.66"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
@@ -2334,5 +2380,5 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   let reloaded = false, hadCtl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadCtl && !reloaded) { reloaded = true; location.reload(); } });
 }
-window.YR = { vbuf, limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; }, get hb() { return HB; }, get ways() { return ways; }, candidates, aheadList, loadArea }; // test için
+window.YR = { vbuf, limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; }, get hb() { return HB; }, hMeta, get ways() { return ways; }, candidates, aheadList, loadArea }; // test için
 }
