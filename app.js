@@ -229,7 +229,7 @@ function icOf(c) {
   const sg = c.sign || (c.p && c.p.sign); if (c.t === "yon" && !ty.custom && sg) return signMini(sg);
   return ty.ic;
 }
-const userTypes = () => Object.keys(BT).concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
+const userTypes = () => Object.keys(BT).filter(t => t !== "hizsin").concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
 
 /* ---------- durum ---------- */
 const DEF_SET = { poi: true, vmode: "rec", voice: "", rate: 1.02, limsg: true, theme: "auto", tol: 6, osm: true, sig: true, sigV: true, vsess: "solo", bump: true, lanes: true, prov: true, sound: false, simV: 100, up: "hdg", tilt: false };
@@ -515,7 +515,7 @@ const fresh = new Set(); // bu oturumda eklenenler rota dışında da görünsü
 function drawUser() {
   lyUser.clearLayers();
   for (const p of points) {
-    if (!T[p.t]) continue;
+    if (!T[p.t] || p.t === "hizsin") continue;
     if (nav && !fresh.has(p.id) && !onRoute(p.lat, p.lon, p.dir, ROUTE_TOL_USER)) continue;
     const mk = L.marker([p.lat, p.lon], { icon: pinIcon(icOf(p)), keyboard: false }).addTo(lyUser);
     mk.bindPopup(() => popupFor(p));
@@ -1043,18 +1043,7 @@ function roadInfo(m) {
    Levhanın yanından (bu yönde) geçince, aynı yolda kaldıkça hız sınırı levhadaki olur. */
 let userLim = null;
 const roadKey = R => R ? (R.ref || R.name || "#" + (curMatch ? ways[curMatch.wi].id : "")) : "";
-function applyUserLim(f, R) {
-  for (const p of points) {
-    if (p.t !== "hizsin" || !p.lim) continue;
-    if (userLim && userLim.id === p.id) continue;
-    if (dist(f.lat, f.lon, p.lat, p.lon) < 25 && (p.dir == null || f.hdg == null || Math.abs(adiff(f.hdg, p.dir)) < 50)) {
-      userLim = { id: p.id, lim: +p.lim, key: roadKey(R), o: odo }; break;
-    }
-  }
-  if (userLim && (odo - userLim.o > 20000 || (R && roadKey(R) !== userLim.key && odo - userLim.o > 60))) userLim = null;
-  if (userLim && R) return Object.assign({}, R, { lim: userLim.lim, est: false });
-  return R;
-}
+function applyUserLim(f, R) { return R; } // kendi hız sınırı levhaları kaldırıldı (v0.72): otomatik hız levhaları yeterli
 
 /* ---------- uyarı motoru ---------- */
 // Okul geçidi uyarısı gece (19:00–07:00) ve hafta sonu verilmez
@@ -1062,11 +1051,12 @@ function schoolOff() { const n = new Date(), h = n.getHours(), d = n.getDay(); r
 function candidates() {
   const out = [], noSchool = schoolOff();
   for (const p of points) {
-    if (!T[p.t]) continue;
+    if (!T[p.t] || p.t === "hizsin" || (nav && p.t === "yon")) continue; // yön tabelası navigasyonda dönüş kartında
     if (p.t === "okul" && noSchool) continue;
     out.push({ key: p.id, t: p.t, lat: p.lat, lon: p.lon, lim: p.lim, note: p.note, dir: p.dir, p });
   }
   if (HB.on) for (const a of HB.al) {
+    if (a.t === "hizsin" || (nav && a.t === "yon")) continue;
     if ((a.t === "isik" && !set.sig) || (a.t === "kasis" && !set.bump) || (a.t === "okul" && noSchool)) continue;
     if (a.hl && nav && !onRoute(a.hl[0], a.hl[1], null, 25)) continue; // kollu tabela: rota o kola sapmıyorsa gösterme
     out.push({ key: a.id, t: a.t, lat: a.lat, lon: a.lon, lim: a.lim || limOf(a), note: a.note, dir: a.dir, hb: 1, src: a, p: a.sign ? { id: a.id, sign: a.sign } : undefined });
@@ -1749,6 +1739,7 @@ function drawOsm(force) {
     for (const a of hUyar(raw)) {
       const small = /^(isik|kasis|yaya)$/.test(a.t);
       if (small && z < 15) continue;
+      if (a.t === "hizsin") continue; // otomatik hız levhaları yeterli
       if ((a.t === "isik" && !set.sig) || (a.t === "kasis" && !set.bump)) continue;
       if (!b.contains([a.lat, a.lon])) continue;
       if (nav && (!onRoute(a.lat, a.lon, a.dir, ROUTE_TOL_USER) || (a.hl && !onRoute(a.hl[0], a.hl[1], null, 25)))) continue;
@@ -2093,15 +2084,20 @@ function dstSign(st) {
 }
 // Rotadaki dönüşten önce kendi eklediğin yön tabelası varsa, OSM'nin yazısı yerine o gösterilir
 function userSignFor(st) {
-  const key = points.length + ":" + st.s;
+  // yön tabelası dönüş kartında: kendi noktaların + Caradar haritasındaki tabelalar;
+  // dönüşten 700 m önce ile dönüşün 80 m sonrası arası (önceki dönüşün öncesine taşmaz)
+  const al = HB.on ? HB.al : [], key = points.length + ":" + al.length + ":" + st.s;
   if (st._uk === key) return st._us;
   st._uk = key; st._us = null;
-  const i0 = Math.max(0, segAt(st.s - 450) - 1), i1 = segAt(st.s + 40) + 2; let best = null;
-  for (const p of points) {
+  const pv = nav.steps.filter(x => x.s < st.s - 5 && !silentStep(x)).pop();
+  const lo = Math.max(st.s - 700, pv ? pv.s - 20 : -1e9), hi = st.s + 80;
+  const i0 = Math.max(0, segAt(lo) - 1), i1 = segAt(hi) + 2; let best = null;
+  for (const p of points.concat(al)) {
     if (p.t !== "yon" || !p.sign || !p.sign.r || !p.sign.r.some(r => r && r.t)) continue;
-    const pr = projRoute(p.lat, p.lon, i0, i1); if (!pr || pr.d > 25) continue;
-    if (p.dir != null && Math.abs(adiff(pr.bb, p.dir)) > 65) continue;
-    if (pr.s > st.s + 40 || pr.s < st.s - 450) continue;
+    if (p.hl && !onRoute(p.hl[0], p.hl[1], null, 25)) continue;
+    const pr = projRoute(p.lat, p.lon, i0, i1); if (!pr || pr.d > 35) continue;
+    if (p.dir != null && Math.abs(adiff(pr.bb, p.dir)) > 90) continue;
+    if (pr.s > hi || pr.s < lo) continue;
     if (!best || pr.s > best.s) best = { p, s: pr.s };
   }
   st._us = best ? best.p : null;
@@ -2610,7 +2606,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.71"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.72"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 edIkYukle().then(edMotorYukle);
 
