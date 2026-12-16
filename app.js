@@ -1824,7 +1824,7 @@ const stepIcon = st => st.type === "arrive" ? flagIc : /roundabout|rotary/.test(
 const silentStep = st => st.type === "depart" || (/^(new name|continue|turn|fork|end of road|notification)$/.test(st.type) && (!st.mod || st.mod === "straight"));
 
 async function routeTo(dest, opt = {}) {
-  const f = posView || pos;
+  const f = opt.from || posView || pos;
   if (!f) { toast("Rota için konum gerekli. Telefonun ayarlarından bu siteye konum izni ver."); return; }
   if (navBusy) return; navBusy = true; if (!opt.quiet) toast("Rota hesaplanıyor…");
   let url = `${OSRM}${f.lon.toFixed(6)},${f.lat.toFixed(6)};${dest[1].toFixed(6)},${dest[0].toFixed(6)}?overview=full&geometries=geojson&steps=true`;
@@ -2123,17 +2123,30 @@ function routeAhead(f) {
   return groupItems(list.sort((a, b) => a.d - b.d));
 }
 function openAct(ll) {
-  actLL = ll; $("actGo").textContent = nav ? "Yeni hedef: buraya git" : "Buraya git"; $("sAct").hidden = false;
+  actLL = ll; $("actGo").textContent = nav ? "Yeni hedef: buraya git" : "Buraya git";
+  $("actSim").textContent = simFrom ? "Buraya test sürüşü yap (seçtiğin başlangıçtan)" : "Buraya test sürüşü yap (evden dene)";
+  $("sAct").hidden = false;
 }
+// Test sürüşünün başlangıcı: haritada seçilen nokta (seçilmezse bulunduğun yer)
+let simFrom = null, simFromMk = null;
+function setSimFrom(ll) {
+  simFrom = ll; if (simFromMk) { map.removeLayer(simFromMk); simFromMk = null; }
+  if (ll) simFromMk = L.marker([ll.lat, ll.lon], { icon: L.divIcon({ className: "", html: '<div style="font-size:28px;line-height:1;transform:translate(-4px,-26px)">🚩</div>', iconSize: [0, 0] }), keyboard: false, interactive: false }).addTo(map);
+}
+$("actFrom").onclick = () => {
+  $("sAct").hidden = true; setSimFrom({ lat: actLL.lat, lon: actLL.lng });
+  toast("Başlangıç seçildi. Şimdi hedefe uzun bas → “Buraya test sürüşü yap”.", "Vazgeç", () => setSimFrom(null));
+};
 let actLL = null;
 $("actGo").onclick = () => { $("sAct").hidden = true; routeTo([actLL.lat, actLL.lng]); };
 // Evden deneme: buraya rota al ve sanal araç rotayı baştan sona sürsün (uyarılar, sesler, dönüşler gerçek gibi)
 $("actSim").onclick = async () => {
   $("sAct").hidden = true; const dest = [actLL.lat, actLL.lng];
   if (simRun) stopSim(true);
-  if (!(posView || pos)) { const c = map.getCenter(); onFix({ lat: c.lat, lon: c.lng, acc: 5, spd: 0, ts: Date.now() }); }
-  await routeTo(dest);
-  if (nav) { startSim(nav.coords.slice(0)); toast(`Test sürüşü başladı (${set.simV} km/s). Bitirmek için “Rotayı bitir”.`); }
+  const from = simFrom;
+  if (!from && !(posView || pos)) { const c = map.getCenter(); onFix({ lat: c.lat, lon: c.lng, acc: 5, spd: 0, ts: Date.now() }); }
+  await routeTo(dest, from ? { from } : {});
+  if (nav) { setSimFrom(null); startSim(nav.coords.slice(0)); toast(`Test sürüşü başladı (${set.simV} km/s). Bitirmek için “Rotayı bitir”.`); }
 };
 $("actAdd").onclick = () => { $("sAct").hidden = true; openAdd({ lat: actLL.lat, lon: actLL.lng }); };
 $("actClose").onclick = () => { $("sAct").hidden = true; };
@@ -2606,7 +2619,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.72"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.73"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 edIkYukle().then(edMotorYukle);
 
