@@ -50,9 +50,9 @@ const IC = {
 const lvCam = (x, y) => `<g transform="translate(${x} ${y})"><rect width="9" height="9" rx="1.5" fill="#fff"/><rect x="1.6" y="2.6" width="4.6" height="3.6" rx=".8" fill="#111"/><path d="M6.2 3.6l2-1v3.8l-2-1z" fill="#111"/></g>`;
 const limCirc = (cy, r, lim) => { const n = String(lim); return `<circle cx="20" cy="${cy}" r="${r}" fill="#fff" stroke="#d92d2f" stroke-width="${(r * 0.27).toFixed(1)}"/><text x="20" y="${cy + r * (n.length > 2 ? 0.33 : 0.38)}" font-size="${r * (n.length > 2 ? 0.92 : 1.12)}" font-weight="700" font-family="Arial,Helvetica,sans-serif" text-anchor="middle" fill="#111">${n}</text>`; };
 // Hız sınırı levhası: kırmızı çerçeveli beyaz yuvarlak
-const limIcon = lim => `<svg viewBox="0 0 40 40">${limCirc(20, 17, lim)}</svg>`;
+let limIcon = lim => `<svg viewBox="0 0 40 40">${limCirc(20, 17, lim)}</svg>`;
 // Sabit radar levhası: iki kamera, ortada senin aracının sınırı (sınır yoksa EDS levhası)
-const radarIcon = lim => lim ? blueSq(lvCam(3.5, 4) + lvCam(27.5, 4) + limCirc(23.5, 12, lim)) : IC.radar;
+let radarIcon = lim => lim ? blueSq(lvCam(3.5, 4) + lvCam(27.5, 4) + limCirc(23.5, 12, lim)) : IC.radar;
 function avgIcon(lim, end) {
   const cam = x => `<g transform="translate(${x} 16)"><rect width="9" height="9" rx="1.5" fill="#fff"/><rect x="1.6" y="2.6" width="4.6" height="3.6" rx=".8" fill="#111"/><path d="M6.2 3.6l2-1v3.8l-2-1z" fill="#111"/></g>`;
   const n = lim ? String(lim) : "";
@@ -76,7 +76,7 @@ for (const n of SIGN_FILES) IC[n] = fileIcon(n);
 /* Yön tabelası: yeşil (otoyol), mavi (şehirlerarası), beyaz (şehir içi); her satır: yer adı + ok */
 const SGCOL = { g: { bg: "#0f7a46", fg: "#fff", ad: "Yeşil (otoyol)" }, b: { bg: "#1d5bb8", fg: "#fff", ad: "Mavi (şehirlerarası)" }, w: { bg: "#fff", fg: "#111", ad: "Beyaz (şehir içi)" } };
 const SGARR = { u: { ad: "Düz", sa: "düz", r: 0 }, ul: { ad: "Sol çapraz", sa: "sol çapraz", r: -45 }, l: { ad: "Sola", sa: "sola", r: -90 }, ur: { ad: "Sağ çapraz", sa: "sağ çapraz", r: 45 }, r: { ad: "Sağa", sa: "sağa", r: 90 } };
-const sgArrow = (a, x, y, sz, col) => `<g transform="translate(${x} ${y}) rotate(${(SGARR[a] || SGARR.u).r}) scale(${sz / 24})"><path d="M0-11 9-1H3.5V11h-7V-1H-9z" fill="${col}"/></g>`;
+let sgArrow = (a, x, y, sz, col) => `<g transform="translate(${x} ${y}) rotate(${(SGARR[a] || SGARR.u).r}) scale(${sz / 24})"><path d="M0-11 9-1H3.5V11h-7V-1H-9z" fill="${col}"/></g>`;
 function signSvg(sg, wMin) {
   const c = SGCOL[sg.c] || SGCOL.g, rows = (sg.r || []).filter(r => r && r.t).slice(0, 4);
   if (!rows.length) rows.push({ t: "?", a: "u" });
@@ -87,7 +87,7 @@ function signSvg(sg, wMin) {
       + `<text x="${right ? 16 : 52}" y="${y + 8}" font-size="23" font-weight="700" font-family="Arial,Helvetica,sans-serif" fill="${c.fg}">${esc(r.t)}</text>`; }).join("");
   return `<svg viewBox="0 0 ${w} ${h}" class="sign-sv"><rect x="1.5" y="1.5" width="${w - 3}" height="${h - 3}" rx="8" fill="${c.bg}" stroke="${sg.c === "w" ? "#111" : "#fff"}" stroke-width="3"/>${body}</svg>`;
 }
-const signMini = sg => { const c = SGCOL[(sg && sg.c) || "g"] || SGCOL.g, r = (sg && sg.r && sg.r[0]) || { a: "u" };
+let signMini = sg => { const c = SGCOL[(sg && sg.c) || "g"] || SGCOL.g, r = (sg && sg.r && sg.r[0]) || { a: "u" };
   return `<svg viewBox="0 0 40 40"><rect x="1.5" y="5" width="37" height="30" rx="4" fill="${c.bg}" stroke="${sg && sg.c === "w" ? "#111" : "#fff"}" stroke-width="2"/>${sgArrow(r.a, 11, 20, 15, c.fg)}<path d="M20 15.5h13M20 20h11M20 24.5h13" stroke="${c.fg}" stroke-width="2.4" stroke-linecap="round"/></svg>`; };
 const signSpeech = sg => (sg.r || []).filter(r => r && r.t).map(r => `${r.t} ${(SGARR[r.a] || SGARR.u).sa}`).join(", ");
 IC.yon = signMini({ c: "g", r: [{ a: "r" }] });
@@ -151,10 +151,37 @@ function buildTypes() {
     const range = Math.max(50, Math.min(3000, +k.menzil || 400)), cam = k.kamera ? 1 : 0, ad = String(k.ad || k.id).slice(0, 60);
     T[k.id] = { id: k.id, ad, ses: String(k.ses || ad).toLocaleLowerCase("tr").slice(0, 60), ic: k.svg ? katIc(k.svg) : IC.kaza, range, cam, lim: !!k.lim, voice: true, say: sayFor(range, cam), hot: Math.round(range * 0.45), map: 1, kat: 1 };
   }
+  // Haritadaki (Caradar ME) adlar: iki uygulamada da aynı ad görünsün
+  for (const k of Array.isArray(hKat) ? hKat : []) if (k && T[k.id] && !T[k.id].kat && !T[k.id].custom && typeof k.ad === "string" && k.ad) T[k.id].ad = k.ad.slice(0, 60);
   Object.assign(T, OSMT);
   if (typeof applySigV === "function" && setReady) applySigV();
 }
 buildTypes();
+/* Tek kaynak: simgeler Caradar ME'nin kendi simge dosyasından (js/ikonlar.js) gelir.
+   Editörde bir simge değişince Caradar da aynısını gösterir. Dosya gelmezse Caradar'ın kendi kopyası kalır. */
+const ED_IKON = new URL("../caradar-harita/js/ikonlar.js", document.currentScript ? document.currentScript.src : location.href).href;
+let edIk = null;
+function edIkUygula(m) {
+  if (!m || !m.IC || typeof m.IC !== "object") return;
+  edIk = m;
+  for (const [k, v] of Object.entries(m.IC)) if (typeof v === "string" && v.startsWith("<svg")) IC[k] = v;
+  if (typeof m.limIcon === "function") limIcon = m.limIcon;
+  if (typeof m.radarIcon === "function") radarIcon = m.radarIcon;
+  if (typeof m.avgIcon === "function") avgIcon = m.avgIcon;
+  if (typeof m.sgArrow === "function") sgArrow = m.sgArrow;
+  if (typeof m.signSvg === "function") signSvg = m.signSvg;
+  if (typeof m.signMini === "function") signMini = m.signMini;
+  if (m.SGCOL) { for (const k of Object.keys(SGCOL)) delete SGCOL[k]; Object.assign(SGCOL, m.SGCOL); }
+  if (m.SGARR) Object.assign(SGARR, m.SGARR);
+  IC.yon = signMini({ c: "g", r: [{ a: "r" }] });
+  const ad = { osmcam: "osmRadar", osmbump: "kasis" };
+  for (const t of [BT, HT, OSMT]) for (const id of Object.keys(t)) { const k = ad[id] || id; if (IC[k] && t[id].ic !== undefined && id !== "hizsin" && id !== "limsg") t[id].ic = IC[k]; }
+  BT.hizsin.ic = limIcon("?");
+  buildTypes();
+  if (typeof sgColUi === "function") sgColUi();
+  try { drawUser(); for (const mk of osmMk.values()) lyOsm.removeLayer(mk); osmMk.clear(); drawOsm(true); } catch (e) { }
+}
+function edIkYukle(yeni) { return import(ED_IKON + (yeni ? "?v=" + Date.now().toString(36) : "")).then(edIkUygula).catch(() => { }); }
 // Noktaya özel simge: ortalama hız levhaları kendi sınırını gösterir
 function limOf(c) {
   if (c.lim) return c.lim;
@@ -518,7 +545,8 @@ function sgDirUi() {
   for (const b of $("sgDir").children) { const a = b.dataset.a; b.setAttribute("aria-pressed", a === "x" ? d == null : a === "live" ? !!sgState.live : sa != null && !sgState.live && Math.abs(adiff(sa, +a)) < 45); }
   $("sgDir").querySelector('[data-a="live"]').hidden = !(pos && pos.hdg != null && pos.spd > 3);
 }
-$("sgCol").innerHTML = Object.entries(SGCOL).map(([k, v]) => `<button type="button" data-v="${k}"><i style="background:${v.bg}"></i>${esc(v.ad.split(" ")[0])}</button>`).join("");
+const sgColUi = () => { $("sgCol").innerHTML = Object.entries(SGCOL).map(([k, v]) => `<button type="button" data-v="${k}"><i style="background:${v.bg}"></i>${esc(v.ad.split(" ")[0])}</button>`).join(""); for (const x of $("sgCol").children) x.setAttribute("aria-pressed", x.dataset.v === sgState.c); };
+sgColUi();
 $("sgCol").onclick = e => { const b = e.target.closest("button"); if (!b) return; sgState.c = b.dataset.v; for (const x of $("sgCol").children) x.setAttribute("aria-pressed", x === b); sgPrev(); };
 $("sgRows").innerHTML = [0, 1, 2].map(i => `<div class="sgrow"><input class="in" maxlength="24" placeholder="${["ör. Ankara", "ör. Konya", "ör. Kızılay"][i]}" aria-label="${i + 1}. satır yer adı"><select class="in" aria-label="${i + 1}. satır ok">${Object.entries(SGARR).map(([k, v]) => `<option value="${k}">${v.ad}</option>`).join("")}</select></div>`).join("");
 $("sgRows").oninput = sgPrev; $("sgRows").onchange = sgPrev;
@@ -675,7 +703,7 @@ async function hMeta(force) {
       if (!HB.meta || JSON.stringify(HB.meta) !== JSON.stringify(j)) {
         const katD = !HB.meta || ["uyariTurleri", "yolTurleri", "alanTurleri"].some(k => JSON.stringify(HB.meta[k]) !== JSON.stringify(j[k]));
         degisti = degisti || !!HB.meta; HB.meta = j; store.set("hMeta", j);
-        if (katD) { hKat = j.uyariTurleri || []; buildTypes(); hKatUygula(j); drawUser(); for (const mk of osmMk.values()) lyOsm.removeLayer(mk); osmMk.clear(); }
+        if (katD) { hKat = j.uyariTurleri || []; edIkYukle(1); buildTypes(); hKatUygula(j); drawUser(); for (const mk of osmMk.values()) lyOsm.removeLayer(mk); osmMk.clear(); }
       }
     }
   } catch (e) { if (e.yok && HB.meta) { HB.meta = null; hDrop(); store.set("hMeta", null); } }
@@ -2396,8 +2424,9 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.67"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.68"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
+edIkYukle();
 
 if (navigator.geolocation) { startGps(); keepAwake(); } else setFollow(false);
 renderStatus();
@@ -2410,5 +2439,5 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   let reloaded = false, hadCtl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadCtl && !reloaded) { reloaded = true; location.reload(); } });
 }
-window.YR = { vbuf, limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; }, get hb() { return HB; }, hMeta, get ways() { return ways; }, candidates, aheadList, loadArea }; // test için
+window.YR = { get edIk() { return edIk; }, T, IC, icOf, vbuf, limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; }, get hb() { return HB; }, hMeta, get ways() { return ways; }, candidates, aheadList, loadArea }; // test için
 }

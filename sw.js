@@ -1,5 +1,5 @@
 // Caradar service worker: uygulama kabuğu önbellekte, harita karoları gezdikçe önbelleğe alınır (çevrimdışı yardım).
-const APP = "cr-app-v67", TILES = "cr-tiles-v1", VOICE = "cr-voice-v4", HARITA = "cr-harita-v1", MAX_TILES = 4000;
+const APP = "cr-app-v68", TILES = "cr-tiles-v1", VOICE = "cr-voice-v4", HARITA = "cr-harita-v1", MAX_TILES = 4000;
 const SHELL = ["./", "index.html", "style.css", "app.js", "vendor/leaflet.js", "vendor/leaflet.css", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/signs/yaya.png", "icons/signs/kasis.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== APP && k !== TILES && k !== VOICE && k !== HARITA).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -37,6 +37,13 @@ self.addEventListener("fetch", e => {
     // Ayrı önbellekte durur, uygulama güncellenince silinmez.
     e.respondWith(fetch(e.request, { cache: "no-cache" }).then(r => { if (r.ok) { const c = r.clone(); caches.open(HARITA).then(x => x.put(e.request, c)); } return r; })
       .catch(() => caches.open(HARITA).then(c => c.match(e.request, { ignoreSearch: true })).then(h => h || Response.error())));
+    return;
+  }
+  if (u.origin === location.origin && u.pathname.includes("/caradar-harita/js/")) {
+    // Caradar ME'nin simge dosyası (tek kaynak): önce ağ, ağ yoksa telefondaki kopya. Uygulama güncellenince silinmez.
+    const key = new Request(u.origin + u.pathname);
+    e.respondWith(fetch(e.request, { cache: "no-cache" }).then(r => { if (r.ok) { const c = r.clone(); caches.open(HARITA).then(x => x.put(key, c)); } return r; })
+      .catch(() => caches.open(HARITA).then(c => c.match(key)).then(h => h || Response.error())));
     return;
   }
   if (u.origin === location.origin) {
