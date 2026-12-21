@@ -1870,8 +1870,11 @@ function buildNav(rt, dest) {
       const inH = (ix.bearings[ix.in] + 180) % 360, dev = Math.abs(adiff(inH, ix.bearings[ix.out]));
       const others = ix.bearings.map((b, i) => ({ b, i })).filter(o => o.i !== ix.in && o.i !== ix.out && (!ix.entry || ix.entry[o.i])).map(o => Math.abs(adiff(inH, o.b)));
       const closeOther = others.some(d => d < 35);
-      if (dev < 20 && !closeOther) { st.type = "continue"; st.mod = "straight"; }
-      else if (dev < 35 && closeOther && st.type !== "end of road") st.type = "fork";
+      // OSRM bazen dönüşü kavşağın ilk noktasına koyar (çift yönlü yollarda asıl dönüş bir sonraki noktada):
+      // bu yüzden rotanın kendi çizgisine de bakılır, gerçekten dönüyorsa düz sayılmaz
+      const g = Math.abs(geoTurn(st.s));
+      if (dev < 20 && !closeOther && g < 30) { st.type = "continue"; st.mod = "straight"; }
+      else if (dev < 35 && closeOther && st.type !== "end of road" && g < 45) st.type = "fork";
     } else if (/slight/.test(st.mod || "") && st.type !== "turn" && Math.abs(routeTurn(st.s)) < 12) { st.type = "continue"; st.mod = "straight"; }
   }
   // Şerit önerisi: rotadaki kavşaklarda hangi şeritlerden gidilebileceği (yol verisinde şerit bilgisi varsa)
@@ -1892,6 +1895,12 @@ function buildNav(rt, dest) {
   if (posView) navUpdate(posView);
 }
 // Rotanın s noktasındaki dönüş açısı (önceki 35 m ile sonraki 35 m'nin yönleri arasındaki fark)
+// manevranın öncesi (30 m) ile 30–60 m sonrası arasındaki yön farkı: kavşak içinde birkaç noktaya yayılan dönüşler için
+function geoTurn(s) {
+  const a = routePt(Math.max(0, s - 30)), b = routePt(s), c = routePt(Math.min(nav.total, s + 30)), d = routePt(Math.min(nav.total, s + 60));
+  if (dist(a.lat, a.lon, b.lat, b.lon) < 5 || dist(c.lat, c.lon, d.lat, d.lon) < 5) return 0;
+  return adiff(brg(a.lat, a.lon, b.lat, b.lon), brg(c.lat, c.lon, d.lat, d.lon));
+}
 function routeTurn(s) {
   const a = routePt(Math.max(0, s - 35)), b = routePt(s), c = routePt(Math.min(nav.total, s + 35));
   if (dist(a.lat, a.lon, b.lat, b.lon) < 5 || dist(b.lat, b.lon, c.lat, c.lon) < 5) return 0;
@@ -2619,7 +2628,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.73"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.74"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 edIkYukle().then(edMotorYukle);
 
