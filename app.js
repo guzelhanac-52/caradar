@@ -1834,6 +1834,7 @@ async function routeTo(dest, opt = {}) {
     const r = await fetch(url, { signal: ctl.signal }); clearTimeout(tm);
     const j = await r.json();
     if (j.code !== "Ok" || !j.routes || !j.routes.length) throw new Error(j.message || j.code || "rota yok");
+    try { await sonKisim(j.routes[0], dest); } catch (e) { console.warn("son kısım", e); }
     buildNav(j.routes[0], dest);
     if (!opt.quiet) greet();
     store.set("dest", dest);
@@ -1842,6 +1843,87 @@ async function routeTo(dest, opt = {}) {
     console.warn("osrm", e);
     toast(opt.quiet ? "Rota yeniden hesaplanamadı; internet bağlantısını kontrol et." : "Rota alınamadı: " + (e.name === "AbortError" ? "servis yanıt vermedi" : e.message));
   } finally { navBusy = false; if (nav) nav.lastReq = Date.now(); }
+}
+/* ---------- son kısım: OSRM özel iç yollara girmez; rota hedefe uzak bitiyorsa son kısım Caradar haritasından
+   (giriş iznin olan özel iç yollar dahil) bulunur ve rotaya eklenir ---------- */
+async function sonKisim(rt, dest) {
+  const C = rt.geometry.coordinates; if (!C.length || !HB.meta || !hIn(dest[0], dest[1])) return;
+  const E = C[C.length - 1]; if (dist(E[1], E[0], dest[0], dest[1]) < 25) return;
+  // hedefin çevresindeki karolar (±0,01°)
+  const m = HB.meta, sz = m.karo || 0.05, have = new Set(m.karolar), ks = new Set();
+  for (const dl of [-0.01, 0.01]) for (const dn of [-0.01, 0.01]) { const k = Math.floor((dest[0] + dl - m.kutu[0]) / sz) + "_" + Math.floor((dest[1] + dn - m.kutu[1]) / sz); if (have.has(k)) ks.add(k); }
+  await Promise.all([...ks].map(k => hTile(k).catch(() => {})));
+  // yol ağı: arabayla girilen yollar (izinli özel iç yollar dahil), tek yönlere uyarak; ters kenarlar (hedeften geriye arama)
+  const P = HB.P, geri = new Map(), ileri = new Map(), ad = new Map();
+  const kenar = (a, b, w) => { const pa = P.get(a), pb = P.get(b); if (!pa || !pb) return; const L = dist(pa[0], pa[1], pb[0], pb[1]);
+    (geri.get(b) || geri.set(b, []).get(b)).push([a, L]); (ileri.get(a) || ileri.set(a, []).get(a)).push(b); ad.set(a + ">" + b, w.t.name || ""); };
+  const segs = [];
+  for (const t of HB.tiles.values()) for (const w of t.w) {
+    const ow = w.t.oneway === "yes" ? 1 : w.t.oneway === "-1" ? -1 : 0;
+    for (let i = 0; i + 1 < w.n.length; i++) { const a = w.n[i], b = w.n[i + 1]; if (ow >= 0) kenar(a, b, w); if (ow <= 0) kenar(b, a, w);
+      const pa = P.get(a), pb = P.get(b); if (pa && pb && Math.abs(pa[0] - dest[0]) < 0.004 && Math.abs(pa[1] - dest[1]) < 0.005) segs.push([a, b, pa, pb, ow, w]); }
+  }
+  // hedefi en yakın yola oturt (150 m içinde)
+  const kx = Math.cos(dest[0] * D2R); let H = null;
+  for (const [a, b, pa, pb, ow, w] of segs) {
+    const ax = (pa[1] - dest[1]) * kx * 111320, ay = (pa[0] - dest[0]) * 110540, bx = (pb[1] - dest[1]) * kx * 111320, by = (pb[0] - dest[0]) * 110540;
+    const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy || 1, u = Math.max(0, Math.min(1, -(ax * vx + ay * vy) / L2)), d = Math.hypot(ax + u * vx, ay + u * vy);
+    if (d < 150 && (!H || d < H.d)) H = { d, a, b, u, L: Math.sqrt(L2), ow, ad: w.t.name || "", p: [pa[0] + (pb[0] - pa[0]) * u, pa[1] + (pb[1] - pa[1]) * u] };
+  }
+  if (!H || dist(E[1], E[0], H.p[0], H.p[1]) < 25) return;
+  // hedeften geriye en kısa yollar (3 km'ye kadar)
+  const cost = new Map(), nxt = new Map(), Q = [];
+  const koy = (n, c, to) => { if (cost.has(n) && cost.get(n) <= c) return; cost.set(n, c); nxt.set(n, to); Q.push([c, n]); };
+  if (H.ow >= 0) koy(H.a, H.L * H.u, "H"); if (H.ow <= 0) koy(H.b, H.L * (1 - H.u), "H");
+  const bitti = new Set();
+  while (Q.length) { let bi = 0; for (let i = 1; i < Q.length; i++) if (Q[i][0] < Q[bi][0]) bi = i; const [c, n] = Q.splice(bi, 1)[0];
+    if (bitti.has(n) || c > 3000) continue; bitti.add(n); for (const [a, L] of geri.get(n) || []) koy(a, c + L, n); }
+  // rotadan ayrılma noktası: rotanın son 2 km'sinde, rota üstünde (10 m) duran ve rotanın yönünde yol devam eden bir nokta
+  const cum = [0]; for (let i = 1; i < C.length; i++) cum.push(cum[i - 1] + dist(C[i - 1][1], C[i - 1][0], C[i][1], C[i][0]));
+  const top = cum[cum.length - 1]; let best = null;
+  for (const n of bitti) {
+    const pn = P.get(n); if (!pn) continue; const k = Math.cos(pn[0] * D2R);
+    for (let i = C.length - 2; i >= 0 && cum[i + 1] > top - 2000; i--) {
+      const a = C[i], b = C[i + 1], ax = (a[0] - pn[1]) * k * 111320, ay = (a[1] - pn[0]) * 110540, bx = (b[0] - pn[1]) * k * 111320, by = (b[1] - pn[0]) * 110540;
+      const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy || 1, u = Math.max(0, Math.min(1, -(ax * vx + ay * vy) / L2));
+      if (Math.hypot(ax + u * vx, ay + u * vy) > 10) continue;
+      const rh = brg(a[1], a[0], b[1], b[0]), yolda = (geri.get(n) || []).concat((ileri.get(n) || []).map(x => [x])).some(([o]) => { const po = P.get(o); return po && Math.abs(adiff(rh, brg(po[0], po[1], pn[0], pn[1]))) < 30 || po && Math.abs(adiff(rh, brg(pn[0], pn[1], po[0], po[1]))) < 30; });
+      if (!yolda) continue;
+      const sc = cum[i] + u * Math.sqrt(L2), tc = sc + cost.get(n) * 1.3; // OSRM'nin yolu (dönüş yasakları bilinir) tercih edilir
+      if (!best || tc < best.tc - 1) best = { n, sc, tc, i, cut: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u] };
+      break;
+    }
+  }
+  if (!best) return;
+  // yeni çizgi: rota ayrılma noktasına kadar + harita yolu + hedef
+  const yol = [best.n]; while (nxt.get(yol[yol.length - 1]) !== "H" && yol.length < 2000) yol.push(nxt.get(yol[yol.length - 1]));
+  const ek = yol.map(n => [P.get(n)[1], P.get(n)[0]]).concat([[H.p[1], H.p[0]]]);
+  const NC = C.slice(0, best.i + 1).concat([best.cut], ek);
+  // adımlar: ayrılma noktasına kadarki OSRM adımları, sonra dönüşler (kavşakta 35°'den fazla) ve varış
+  const ST = rt.legs[0].steps.length && rt.legs.length === 1 ? rt.legs[0].steps : [].concat(...rt.legs.map(l => l.steps));
+  const yeni = []; let acc = 0;
+  for (const st of ST) { if (st.maneuver.type === "arrive" || acc >= best.sc - 1) break; yeni.push(Object.assign({}, st, { distance: Math.min(st.distance, best.sc - acc) })); acc += st.distance; }
+  if (yeni.length) { let a2 = 0; for (const st of yeni.slice(0, -1)) a2 += st.distance; yeni[yeni.length - 1].distance = Math.max(0, best.sc - a2); }
+  const pts = [[best.cut[1], best.cut[0]]].concat(yol.map(n => P.get(n)), [H.p]);
+  const yonAd = df => { const a = Math.abs(df); return a < 20 ? "straight" : a < 50 ? (df > 0 ? "slight right" : "slight left") : a < 140 ? (df > 0 ? "right" : "left") : (df > 0 ? "sharp right" : "sharp left"); };
+  const geli = C[best.i], once = brg(geli[1], geli[0], best.cut[1], best.cut[0]) ;
+  let onceH = dist(geli[1], geli[0], best.cut[1], best.cut[0]) > 3 ? once : (best.i > 0 ? brg(C[best.i - 1][1], C[best.i - 1][0], geli[1], geli[0]) : once);
+  // kavşak: en az 3 komşu nokta (tek yönlü yollar dahil)
+  const kavsak = n => new Set((ileri.get(n) || []).concat((geri.get(n) || []).map(x => x[0]))).size >= 3;
+  let L = 0, son = null;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const p = pts[i], q = pts[i + 1], d = dist(p[0], p[1], q[0], q[1]); if (d < 1) continue;
+    const h = brg(p[0], p[1], q[0], q[1]), df = adiff(onceH, h), nm = i === 0 ? "" : i - 1 < yol.length - 1 ? ad.get(yol[i - 1] + ">" + yol[i]) || "" : H.ad;
+    if (!son || (Math.abs(df) > 35 && (i === 0 || kavsak(yol[i - 1])))) {
+      son = { distance: 0, duration: 0, name: nm || H.ad, maneuver: { type: "turn", modifier: yonAd(df), location: p.slice().reverse() }, intersections: [] }; yeni.push(son);
+    }
+    son.distance += d; L += d; onceH = h;
+  }
+  yeni.push({ distance: 0, duration: 0, name: H.ad, maneuver: { type: "arrive", location: [H.p[1], H.p[0]] }, intersections: [] });
+  const oran = top ? best.sc / top : 1;
+  rt.duration = rt.duration * oran + L / 4; rt.distance = best.sc + L;
+  rt.geometry = { type: "LineString", coordinates: NC }; rt.legs = [{ steps: yeni }];
+  rt._son = { ayril: Math.round(best.sc), ek: Math.round(L) };
 }
 function buildNav(rt, dest) {
   const coords = rt.geometry.coordinates.map(c => [c[1], c[0]]);
@@ -2628,7 +2710,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.74"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.75"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 edIkYukle().then(edMotorYukle);
 
@@ -2643,5 +2725,5 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   let reloaded = false, hadCtl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadCtl && !reloaded) { reloaded = true; location.reload(); } });
 }
-window.YR = { araYap, araYukle, get edIk() { return edIk; }, drawOsm, get ED() { return ED; }, T, IC, icOf, vbuf, limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; }, get hb() { return HB; }, hMeta, get ways() { return ways; }, candidates, aheadList, loadArea }; // test için
+window.YR = { sonKisim, araYap, araYukle, get edIk() { return edIk; }, drawOsm, get ED() { return ED; }, T, IC, icOf, vbuf, limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; }, get hb() { return HB; }, hMeta, get ways() { return ways; }, candidates, aheadList, loadArea }; // test için
 }
