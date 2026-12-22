@@ -1469,7 +1469,7 @@ function onFix(f) {
   }
   if (f.spd == null) f.spd = 0;
   prevFix = { lat: f.lat, lon: f.lon, ts: f.ts }; pos = f;
-  if (!resumeAsked) { resumeAsked = true; const d = store.get("dest", null); if (d && !nav && !simRun) toast("Yarım kalan rotaya devam edilsin mi?", "Devam", () => routeTo(d), "Hayır", () => store.set("dest", null)); }
+  if (!resumeAsked) { resumeAsked = true; const d = store.get("dest", null); if (d && !nav && !simRun) toast("Yarım kalan rotaya devam edilsin mi?", "Devam", () => routeTo(d, { yer: store.get("destYer", null) }), "Hayır", () => store.set("dest", null)); }
 
   if (!wayCenter || dist(f.lat, f.lon, wayCenter[0], wayCenter[1]) > 1500) loadArea(f.lat, f.lon);
   curMatch = matchRoad(f.lat, f.lon, f.spd > 2 ? f.hdg : null);
@@ -1825,6 +1825,8 @@ function mwStep(st) {
 const stepIcon = st => st.type === "arrive" ? flagIc : /roundabout|rotary/.test(st.type) && !/exit/.test(st.type) ? roundIc : arrow(MODTOK[st.mod] || "through");
 const silentStep = st => st.type === "depart" || (/^(new name|continue|turn|fork|end of road|notification)$/.test(st.type) && (!st.mod || st.mod === "straight"));
 
+// otoparka gidiliyorsa asıl hedef (varınca "hedefin … ileride" denir); yeniden hesaplamada (quiet) korunur
+let hedefYer = null;
 async function routeTo(dest, opt = {}) {
   const f = opt.from || posView || pos;
   if (!f) { toast("Rota için konum gerekli. Telefonun ayarlarından bu siteye konum izni ver."); return; }
@@ -1840,6 +1842,7 @@ async function routeTo(dest, opt = {}) {
     buildNav(j.routes[0], dest);
     if (!opt.quiet) greet();
     store.set("dest", dest);
+    if (!opt.quiet) { hedefYer = opt.yer || null; store.set("destYer", hedefYer); }
     if (!opt.quiet) { toast(`Rota: ${fmtD(nav.total)}, ${navMin(nav.dur)}.`); setFollow(true); }
   } catch (e) {
     console.warn("osrm", e);
@@ -2120,6 +2123,9 @@ let arriveT = null;
 function showArrive(t0) {
   const now = new Date(), mins = Math.max(1, Math.round((now - t0) / 60000));
   $("arrSub").textContent = `Varış ${now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })} · yolculuk ${mins < 60 ? mins + " dk" : Math.floor(mins / 60) + " sa " + (mins % 60) + " dk"}`;
+  const q = posView || pos, d = hedefYer && q ? dist(q.lat, q.lon, hedefYer.lat, hedefYer.lon) : 0;
+  $("arrH").textContent = hedefYer ? "Otoparka ulaştınız" : "Varış yerine ulaştınız";
+  $("arrYer").hidden = !(hedefYer && d >= 15); if (hedefYer) $("arrYer").textContent = `${hedefYer.ad}: buradan ${fmtD(d)} ileride`;
   $("arrive").hidden = false; clearTimeout(arriveT); arriveT = setTimeout(hideArrive, 15000);
 }
 function hideArrive() { clearTimeout(arriveT); $("arrive").hidden = true; }
@@ -2556,7 +2562,7 @@ function araYukle() {
   if (ARA.pend) return ARA.pend;
   ARA.pend = hGet("harita/ara.json").then(j => {
     const L = [];
-    for (const q of (j && j.o) || []) if (Array.isArray(q) && isFinite(q[1]) && isFinite(q[2])) L.push({ t: q[0], lat: +q[1], lon: +q[2], ad: q[3] || "", s: q[4] || null, n: trn(q[3]) });
+    for (const q of (j && j.o) || []) if (Array.isArray(q) && isFinite(q[1]) && isFinite(q[2])) L.push({ t: q[0], lat: +q[1], lon: +q[2], ad: q[3] || "", s: q[4] || null, oto: q[5] && typeof q[5] === "object" ? q[5] : null, n: trn(q[3]) });
     for (const q of (j && j.y) || []) if (Array.isArray(q) && q[0] && isFinite(q[2]) && isFinite(q[3])) L.push({ yol: q[1] || "sokak", lat: +q[2], lon: +q[3], ad: q[0], n: trn(q[0]) });
     return (ARA.d = L);
   }).finally(() => { ARA.pend = null; });
@@ -2601,10 +2607,44 @@ const YOL_AD = { otoyol: "Otoyol", sehirlerarasi: "Şehirlerarası yol", anacadd
 const yolIc = '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="#5c677d" stroke="#fff" stroke-width="3"/><path d="M15 30l3-20M25 30l-3-20" stroke="#fff" stroke-width="2.4"/><path d="M20 13v3M20 19v3M20 25v3" stroke="#fff" stroke-width="1.6"/></svg>';
 function araSatir(d, x, i) {
   const N = x.t && ED && ED.NESNE[x.t];
-  const ic = x.yol ? yolIc : ED ? ED.Harita.prototype.pointSvg({ k: "o", t: x.t, s: x.s }) : "";
-  const ad = x.ad || (N ? N.ad : "Yer"), alt = x.yol ? (YOL_AD[x.yol] || "Yol") : (N ? N.ad : x.t) + (x.s === "o" ? " · Özel" : x.s === "v" ? " · Vakıf" : "");
+  const ic = x.yol ? yolIc : yerIc(x);
+  const ad = x.ad || (N ? N.ad : "Yer"), alt = x.t === "otopark" && otoBilgi(x) ? otoBilgi(x) : x.yol ? (YOL_AD[x.yol] || "Yol") : (N ? N.ad : x.t) + (x.s === "o" ? " · Özel" : x.s === "v" ? " · Vakıf" : "");
   return `<button type="button" class="qr" data-i="${i}">${ic}<span><b>${esc(ad)}</b><small>${esc(x.ad ? alt : alt === ad ? "" : alt)}</small></span><em>${fmtD(d)}</em></button>`;
 }
+const yerIc = x => ED ? ED.Harita.prototype.pointSvg({ k: "o", t: x.t, s: x.s, uc: x.oto && x.oto.uc }) : "";
+/* ---------- otopark önerisi ----------
+   Aranan yere yol tarifi istenince: yerin kendi otoparkı, sonra 500 m içindeki en yakın 3 otopark. Otoparkın girişine gidilir. */
+const OTO_TUR = { yok: "Ücretsiz", var: "Ücretli", mus: "Müşteri otoparkı", per: "Personel otoparkı" }, OTO_YAPI = { acik: "açık", katli: "katlı", yeralti: "yeraltı", yol: "yol kenarı" };
+function otoBilgi(x) { const o = x.oto || {}; return [OTO_TUR[o.uc], OTO_YAPI[o.tip], o.kap ? o.kap + " araç" : ""].filter(Boolean).join(" · "); }
+const otoGiris = x => x.oto && Array.isArray(x.oto.giris) && isFinite(x.oto.giris[0]) && isFinite(x.oto.giris[1]) ? [+x.oto.giris[0], +x.oto.giris[1]] : [x.lat, x.lon];
+function otoOner(x) {
+  const kendi = [], yakin = [];
+  if (!x.t || x.t === "otopark" || (ED && ED.NESNE[x.t] && ED.NESNE[x.t].kat === "arac")) return { kendi, yakin }; // akaryakıt, servis… arabayla içine girilir
+  for (const p of ARA.d || []) {
+    if (p.t !== "otopark") continue; const o = p.oto || {}; if (o.uc === "per") continue;
+    const d = dist(x.lat, x.lon, p.lat, p.lon);
+    if ((o.ait || []).some(a => dist(a[0], a[1], x.lat, x.lon) < 15)) kendi.push([d, p]);
+    else if (d <= 500 && o.uc !== "mus") yakin.push([d, p]);
+  }
+  const s = r => r[0] - (r[1].oto && r[1].oto.uc === "yok" ? 50 : 0); // yakın uzaklıkta ücretsiz olan öne geçer
+  kendi.sort((a, b) => a[0] - b[0]); yakin.sort((a, b) => s(a) - s(b));
+  return { kendi, yakin: yakin.slice(0, 3) };
+}
+let otoSec = null; // { x, ad, L }
+function yereGit(x, ad) {
+  if (x.t === "otopark") return routeTo(otoGiris(x));
+  const r = otoOner(x), L = r.kendi.concat(r.yakin); if (!L.length) return routeTo([x.lat, x.lon]);
+  otoSec = { x, ad, L };
+  const sat = ([d, p], i) => `<button type="button" class="qr" data-i="${i}">${yerIc(p)}<span><b>${esc(p.ad || "Otopark")}</b><small>${esc(otoBilgi(p) || "Ücret bilgisi yok")}</small></span><em>${fmtD(d)}</em></button>`;
+  $("otoH").textContent = ad;
+  $("otoL").innerHTML = (r.kendi.length ? '<div class="qh">Kendi otoparkı</div>' + r.kendi.map(sat).join("") : "")
+    + (r.yakin.length ? `<div class="qh">${r.kendi.length ? "Yakındaki diğer otoparklar" : "Yakındaki otoparklar"}</div>` + r.yakin.map((q, i) => sat(q, r.kendi.length + i)).join("") : "");
+  $("sOto").hidden = false;
+}
+$("otoL").onclick = e => { const b = e.target.closest(".qr"); if (!b || !otoSec) return; const p = otoSec.L[+b.dataset.i][1], { x, ad } = otoSec; $("sOto").hidden = true; routeTo(otoGiris(p), { yer: { lat: x.lat, lon: x.lon, ad } }); };
+$("otoYer").onclick = () => { $("sOto").hidden = true; if (otoSec) routeTo([otoSec.x.lat, otoSec.x.lon]); };
+$("otoIptal").onclick = () => { $("sOto").hidden = true; };
+$("sOto").onclick = e => { if (e.target === $("sOto")) $("sOto").hidden = true; };
 let araSon = [];
 async function araGoster() {
   const q = $("qIn").value;
@@ -2628,9 +2668,9 @@ $("qRes").onclick = e => {
   setAraPop(false); setFollow(false); map.setView([x.lat, x.lon], Math.max(map.getZoom(), 17));
   lyAra.clearLayers();
   const N = x.t && ED && ED.NESNE[x.t], ad = x.ad || (N ? N.ad : "Yer");
-  const mk = L.marker([x.lat, x.lon], { icon: L.divIcon({ className: "pin qpin", iconSize: [34, 34], iconAnchor: [17, 17], html: x.yol ? yolIc : ED.Harita.prototype.pointSvg({ k: "o", t: x.t, s: x.s }) }), zIndexOffset: 800, keyboard: false }).addTo(lyAra);
-  mk.bindPopup(() => { const el = document.createElement("div"); el.innerHTML = `<b>${esc(ad)}</b><small>${esc(x.yol ? YOL_AD[x.yol] || "Yol" : N ? N.ad : "")}</small>`;
-    const g = document.createElement("button"); g.textContent = "Buraya git"; g.onclick = () => { map.closePopup(); lyAra.clearLayers(); routeTo([x.lat, x.lon]); };
+  const mk = L.marker([x.lat, x.lon], { icon: L.divIcon({ className: "pin qpin", iconSize: [34, 34], iconAnchor: [17, 17], html: x.yol ? yolIc : yerIc(x) }), zIndexOffset: 800, keyboard: false }).addTo(lyAra);
+  mk.bindPopup(() => { const el = document.createElement("div"); el.innerHTML = `<b>${esc(ad)}</b><small>${esc(x.yol ? YOL_AD[x.yol] || "Yol" : x.t === "otopark" && otoBilgi(x) || (N ? N.ad : ""))}</small>`;
+    const g = document.createElement("button"); g.textContent = "Buraya git"; g.onclick = () => { map.closePopup(); lyAra.clearLayers(); yereGit(x, ad); };
     const k = document.createElement("button"); k.textContent = "Kapat"; k.onclick = () => { map.closePopup(); lyAra.clearLayers(); };
     el.append(g, k); return el; }).openPopup();
 };
@@ -2712,7 +2752,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.76"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.77"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 edIkYukle().then(edMotorYukle);
 
@@ -2727,5 +2767,5 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   let reloaded = false, hadCtl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadCtl && !reloaded) { reloaded = true; location.reload(); } });
 }
-window.YR = { sonKisim, araYap, araYukle, get edIk() { return edIk; }, drawOsm, get ED() { return ED; }, T, IC, icOf, vbuf, limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; }, get hb() { return HB; }, hMeta, get ways() { return ways; }, candidates, aheadList, loadArea }; // test için
+window.YR = { sonKisim, otoOner, yereGit, get hedefYer() { return hedefYer; }, get araD() { return ARA.d; }, araYap, araYukle, get edIk() { return edIk; }, drawOsm, get ED() { return ED; }, T, IC, icOf, vbuf, limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; }, get hb() { return HB; }, hMeta, get ways() { return ways; }, candidates, aheadList, loadArea }; // test için
 }

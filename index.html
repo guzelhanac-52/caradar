@@ -65,6 +65,7 @@
 <div id="arrive" class="card" role="alertdialog" aria-labelledby="arrH" hidden>
   <svg class="arr-ic" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5" fill="#3fbf7f" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
   <h2 id="arrH">Varış yerine ulaştınız</h2>
+  <p id="arrYer" hidden></p>
   <p id="arrSub"></p>
   <button type="button" class="btn pri" id="arrOk">Tamam</button>
 </div>
@@ -110,6 +111,16 @@
     <button class="btn" id="actFrom">Test sürüşü buradan başlasın</button>
     <button class="btn" id="actAdd">Buraya uyarı ekle</button>
     <button class="btn" id="actClose">Vazgeç</button>
+  </div>
+</div>
+
+<!-- Otopark önerisi -->
+<div class="sheet" id="sOto" hidden>
+  <div class="sheet-in" role="dialog" aria-labelledby="otoH">
+    <div><h2 id="otoH"></h2><p>Nereye park edeceksin? Yanındaki sayı, otoparkın gideceğin yere uzaklığı.</p></div>
+    <div class="qres" id="otoL"></div>
+    <button class="btn pri" id="otoYer">Doğrudan yere git</button>
+    <button class="btn" id="otoIptal">Vazgeç</button>
   </div>
 </div>
 
