@@ -2615,18 +2615,18 @@ const yerIc = x => ED ? ED.Harita.prototype.pointSvg({ k: "o", t: x.t, s: x.s, u
 /* ---------- otopark önerisi ----------
    Aranan yere yol tarifi istenince: yerin kendi otoparkı, sonra 500 m içindeki en yakın 3 otopark. Otoparkın girişine gidilir. */
 const OTO_TUR = { yok: "Ücretsiz", var: "Ücretli", mus: "Müşteri otoparkı", per: "Personel otoparkı" }, OTO_YAPI = { acik: "açık", katli: "katlı", yeralti: "yeraltı", yol: "yol kenarı" };
-function otoBilgi(x) { const o = x.oto || {}; return [OTO_TUR[o.uc], OTO_YAPI[o.tip], o.kap ? o.kap + " araç" : ""].filter(Boolean).join(" · "); }
+function otoBilgi(x) { const o = x.oto || {}; return [OTO_TUR[o.uc] && OTO_TUR[o.uc] + (o.uc === "per" && o.izin ? " (iznin var)" : ""), OTO_YAPI[o.tip], o.kap ? o.kap + " araç" : ""].filter(Boolean).join(" · "); }
 const otoGiris = x => x.oto && Array.isArray(x.oto.giris) && isFinite(x.oto.giris[0]) && isFinite(x.oto.giris[1]) ? [+x.oto.giris[0], +x.oto.giris[1]] : [x.lat, x.lon];
 function otoOner(x) {
   const kendi = [], yakin = [];
   if (!x.t || x.t === "otopark" || (ED && ED.NESNE[x.t] && ED.NESNE[x.t].kat === "arac")) return { kendi, yakin }; // akaryakıt, servis… arabayla içine girilir
   for (const p of ARA.d || []) {
-    if (p.t !== "otopark") continue; const o = p.oto || {}; if (o.uc === "per") continue;
+    if (p.t !== "otopark") continue; const o = p.oto || {}; if (o.uc === "per" && !o.izin) continue; // personel otoparkı: yalnız "Ben kullanabiliyorum" işaretliyse
     const d = dist(x.lat, x.lon, p.lat, p.lon);
     if ((o.ait || []).some(a => dist(a[0], a[1], x.lat, x.lon) < 15)) kendi.push([d, p]);
     else if (d <= 500 && o.uc !== "mus") yakin.push([d, p]);
   }
-  const s = r => r[0] - (r[1].oto && r[1].oto.uc === "yok" ? 50 : 0); // yakın uzaklıkta ücretsiz olan öne geçer
+  const s = r => r[0] - (r[1].oto && (r[1].oto.uc === "yok" || r[1].oto.izin) ? 50 : 0); // yakın uzaklıkta ücretsiz ya da izinli olan öne geçer
   kendi.sort((a, b) => a[0] - b[0]); yakin.sort((a, b) => s(a) - s(b));
   return { kendi, yakin: yakin.slice(0, 3) };
 }
@@ -2752,7 +2752,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.77"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.78"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 edIkYukle().then(edMotorYukle);
 
