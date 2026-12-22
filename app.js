@@ -323,6 +323,7 @@ const HTS = {
   ozelicyol: { renk: "#b8b8b8", kenar: "#555555", gen: 5, sira: 2, min: 15, kesik: [8, 5] },
   toprak: { renk: "#b07a3c", kenar: "#ffffff", gen: 4, sira: 3, min: 14, kesik: [9, 5] },
   icyol: { renk: "#ffffff", kenar: "#666666", gen: 5, sira: 4, min: 15 },
+  otoparkyolu: { renk: "#cfe0ff", kenar: "#1d5bb8", gen: 5, sira: 4.5, min: 15 },
   sokak: { renk: "#ffffff", kenar: "#444444", gen: 7, sira: 5, min: 14 },
   cadde: { renk: "#f3f312", kenar: "#70372f", gen: 9, sira: 6, min: 12 },
   anacadde: { renk: "#f99806", kenar: "#70372f", gen: 10, sira: 7, min: 10 },
@@ -786,6 +787,7 @@ function hNeed(lat, lon, lat2 = lat, lon2 = lon) {
 function hTags(y) {
   let hw = HTUR[y.tur];
   if (!hw && y.tur === "ozelicyol" && y.izin) hw = "service"; // giriş iznim var
+  if (y.tur === "otoparkyolu") hw = "service"; // otoparkın içi: rota sonunda buradan gidilebilir
   if (!hw && HKAT_YOL.has(y.tur)) hw = "unclassified"; // editöre sonradan eklenen, arabayla girilen yol türü
   if (!hw) return null;
   if (y.bag && hw !== "residential" && hw !== "service") hw += "_link";
@@ -2595,7 +2597,7 @@ function araYap(q) {
   const turAd = ts.size ? [...new Set([...ts].map(id => ED.NESNE[id].ad))].slice(0, 4).join(", ") + (ts.size > 4 ? "…" : "") : "";
   return { tur, ad: ad.slice(0, 40).map(r => [r[2], r[1]]), turAd };
 }
-const YOL_AD = { otoyol: "Otoyol", sehirlerarasi: "Şehirlerarası yol", anacadde: "Anacadde", cadde: "Cadde", sokak: "Sokak", icyol: "İç yol", ozelicyol: "Özel iç yol", toprak: "Toprak yol", yaya: "Yaya yolu" };
+const YOL_AD = { otoyol: "Otoyol", sehirlerarasi: "Şehirlerarası yol", anacadde: "Anacadde", cadde: "Cadde", sokak: "Sokak", icyol: "İç yol", otoparkyolu: "Otopark yolu", ozelicyol: "Özel iç yol", toprak: "Toprak yol", yaya: "Yaya yolu" };
 const yolIc = '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="#5c677d" stroke="#fff" stroke-width="3"/><path d="M15 30l3-20M25 30l-3-20" stroke="#fff" stroke-width="2.4"/><path d="M20 13v3M20 19v3M20 25v3" stroke="#fff" stroke-width="1.6"/></svg>';
 function araSatir(d, x, i) {
   const N = x.t && ED && ED.NESNE[x.t];
@@ -2710,7 +2712,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.75"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.76"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 edIkYukle().then(edMotorYukle);
 
