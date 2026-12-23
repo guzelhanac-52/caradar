@@ -374,13 +374,13 @@ async function hDrawTile(cv, co) {
   const m = HB.meta, bl = HB.blist; if (!m || !bl || !bl.length || co.z < HMINZ) return false;
   const z = co.z, n = 1 << z, la1 = hLat(co.y / n), la0 = hLat((co.y + 1) / n), lo0 = hLon(co.x / n), lo1 = hLon((co.x + 1) / n), K = m.kutu;
   const kutuda = !(la1 < K[0] || la0 > K[2] || lo1 < K[1] || lo0 > K[3]), icinde = la0 >= K[0] && la1 <= K[2] && lo0 >= K[1] && lo1 <= K[3];
-  const serit = !icinde && hSeritKaro(la0, lo0, la1, lo1); if (!kutuda && !serit) return false;
+  const serit = !icinde && hSeritKaro(la0, lo0, la1, lo1), ilce = icinde ? [] : hIlceKaro(la0, lo0, la1, lo1); if (!kutuda && !serit && !ilce.length) return false;
   const need = hNeed(la0, lo0, la1, lo1).filter(k => m.karolar.includes(k));
   const bneed = z >= 15 ? hNeedB(la0, lo0, la1, lo1).filter(k => bl.includes(k)) : [];
   await Promise.allSettled(need.map(hTile).concat(bneed.map(hBina)));
   if (HB.meta !== m) return false;
   hTrim(new Set(need));
-  if (ED && HV) { for (const k of need) hvEkle(HB.tiles.get(k)); return hCiz(cv, co, bneed, serit); }
+  if (ED && HV) { for (const k of need) hvEkle(HB.tiles.get(k)); return hCiz(cv, co, bneed, serit, ilce); }
   if (!kutuda) return false;
   const P = HB.P, f = hWf(z), r = cv.width / 256, c = cv.getContext("2d");
   const S = 256 * n, ox = co.x * 256, oy = co.y * 256, X = lon => hMx(lon) * S - ox, Y = lat => hMy(lat) * S - oy;
@@ -470,7 +470,7 @@ async function hDrawTile(cv, co) {
   return true;
 }
 // editörün çizim kodu bu karoya: Harita'nın yöntemleri 256 px'lik karo için kurulmuş bir görünümle çağrılır
-function hCiz(cv, co, bneed, serit) {
+function hCiz(cv, co, bneed, serit, ilce) {
   const z = co.z, n = 1 << z, r = cv.width / 256, K = HB.meta.kutu, S = 256 * n;
   const X = lon => hMx(lon) * S - co.x * 256, Y = lat => hMy(lat) * S - co.y * 256;
   const bina = new Map();
@@ -489,7 +489,12 @@ function hCiz(cv, co, bneed, serit) {
   c.setTransform(r, 0, 0, r, 0, 0); c.globalCompositeOperation = "destination-over"; c.fillStyle = HZEMIN; c.fillRect(0, 0, 256, 256);
   c.restore(); c.globalCompositeOperation = "source-over";
   // kutunun dışındaki şerit: yalnız kendi yollarımız, OSM resminin üstüne (zemini boyanmaz, çevresi kaybolmaz)
-  if (serit) { c.save(); c.beginPath(); c.rect(0, 0, 256, 256); if (bx1 > bx0 && by1 > by0) c.rect(bx0, by0, bx1 - bx0, by1 - by0); c.clip("evenodd"); V.drawFg(); c.restore(); }
+  const ilceYol = () => { for (const { p } of ilce) { p.forEach((q, i) => i ? c.lineTo(X(q[1]), Y(q[0])) : c.moveTo(X(q[1]), Y(q[0]))); c.closePath(); } };
+  if (ilce.length) { // kutunun dışında tamamı bizim olan ilçe: sınırının içi zeminiyle birlikte kendi çizimimiz
+    c.save(); c.beginPath(); ilceYol(); c.clip(); V.drawFg();
+    c.setTransform(r, 0, 0, r, 0, 0); c.globalCompositeOperation = "destination-over"; c.fillStyle = HZEMIN; c.fillRect(0, 0, 256, 256); c.restore(); c.globalCompositeOperation = "source-over";
+  }
+  if (serit) { c.save(); c.beginPath(); c.rect(0, 0, 256, 256); if (bx1 > bx0 && by1 > by0) c.rect(bx0, by0, bx1 - bx0, by1 - by0); ilceYol(); c.clip("evenodd"); V.drawFg(); c.restore(); }
   return true;
 }
 const HLayer = L.GridLayer.extend({
@@ -782,11 +787,11 @@ setInterval(() => { if (!document.hidden) hMeta(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) hMeta(); });
 function hDrop() { HB.tiles.clear(); HB.P.clear(); HB.bina.clear(); HB.ver = ""; if (typeof hvYeni === "function") hvYeni(); if (typeof hLayer !== "undefined") hLayer.redraw(); }
 const hKutuda = (lat, lon) => { const k = HB.meta && HB.meta.kutu; return !!k && lat >= k[0] && lat <= k[2] && lon >= k[1] && lon <= k[3]; };
-/* Kutunun dışında kendi haritamızın geçerli olduğu yerler: harita/kapsam.json → { surum, k: [{ ad, r (metre), p: [[enlem, boylam], …] }] }
+/* Kutunun dışında kendi haritamızın geçerli olduğu yerler: harita/kapsam.json → { surum, k: [{ ad, r (metre), p: [[enlem, boylam], …] }], a: [{ ad, p: [köşeler] }] (tamamı bizim olan ilçe) }
    Tek nokta: daire; çok nokta: yolun iki yanında r metrelik şerit. Dosya yoksa yalnız kutu geçerlidir. */
 const KG = 0.01; let hKaps = null, hKapsTxt = "";
 function hKapsamKur(j) {
-  const txt = JSON.stringify(j || null); if (txt === hKapsTxt) return false; hKapsTxt = txt; hKaps = null;
+  const txt = JSON.stringify(j || null); if (txt === hKapsTxt) return false; hKapsTxt = txt; hKaps = null; hIlce = [];
   if (!j || (+j.surum || 1) > 1 || !Array.isArray(j.k)) return true;
   const G = new Map();
   for (const s of j.k) {
@@ -798,10 +803,31 @@ function hKapsamKur(j) {
         for (let y = Math.floor((Math.min(a[1], b[1]) - f) / KG); y <= Math.floor((Math.max(a[1], b[1]) + f) / KG); y++) { const c = x + "_" + y; (G.get(c) || G.set(c, []).get(c)).push(q); }
     }
   }
-  if (G.size) hKaps = G; return true;
+  for (const s of Array.isArray(j.a) ? j.a : []) { // sınırının içi bütünüyle bizim (zemin, alan, bina dahil)
+    const p = (s && Array.isArray(s.p) ? s.p : []).filter(q => Array.isArray(q)); if (p.length < 3) continue;
+    const e = p.map(q => q[0]), b = p.map(q => q[1]); hIlce.push({ p, bb: [Math.min(...e), Math.min(...b), Math.max(...e), Math.max(...b)] });
+  }
+  if (G.size || hIlce.length) hKaps = G; return true;
 }
+let hIlce = [];
+function hIlcede(lat, lon, pay) {
+  const kx = Math.cos(lat * D2R) * 111320, my = pay / 110540, mx = pay / kx;
+  for (const { p, bb } of hIlce) {
+    if (lat < bb[0] - my || lat > bb[2] + my || lon < bb[1] - mx || lon > bb[3] + mx) continue;
+    let ic = false;
+    for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+      const [a, b] = p[j], [c, d] = p[i]; if ((a > lat) !== (c > lat) && lon < (d - b) * (lat - a) / (c - a) + b) ic = !ic;
+      if (pay) { const ax = (b - lon) * kx, ay = (a - lat) * 110540, vx = (d - b) * kx, vy = (c - a) * 110540, L2 = vx * vx + vy * vy, u = L2 ? Math.max(0, Math.min(1, -(ax * vx + ay * vy) / L2)) : 0; if (Math.hypot(ax + u * vx, ay + u * vy) <= pay) return true; }
+    }
+    if (ic) return true;
+  }
+  return false;
+}
+// bu karoya kutusu değen ilçeler
+const hIlceKaro = (la0, lo0, la1, lo1) => hIlce.filter(({ bb }) => !(la1 < bb[0] || la0 > bb[2] || lo1 < bb[1] || lo0 > bb[3]));
 // şeridin içinde mi; pay: kenardan bu kadar metre taşmaya izin (çıkarken gidip gelmesin)
 function hSeritte(lat, lon, pay = 0) {
+  if (hIlce.length && hIlcede(lat, lon, pay)) return true;
   const L = hKaps && hKaps.get(Math.floor(lat / KG) + "_" + Math.floor(lon / KG)); if (!L) return false;
   const kx = Math.cos(lat * D2R) * 111320;
   for (const [a, b, c, d, r] of L) {
@@ -2795,7 +2821,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.79"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.80"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 edIkYukle().then(edMotorYukle);
 
