@@ -525,7 +525,7 @@ const fresh = new Set(); // bu oturumda eklenenler rota dışında da görünsü
 function drawUser() {
   lyUser.clearLayers();
   for (const p of points) {
-    if (!T[p.t] || p.t === "hizsin") continue;
+    if (!T[p.t] || p.t === "hizsin" || p.t === "yon") continue;
     if (nav && !fresh.has(p.id) && !onRoute(p.lat, p.lon, p.dir, ROUTE_TOL_USER)) continue;
     const mk = L.marker([p.lat, p.lon], { icon: pinIcon(icOf(p)), keyboard: false }).addTo(lyUser);
     mk.bindPopup(() => popupFor(p));
@@ -1817,11 +1817,10 @@ function drawOsm(force) {
   // Caradar haritasının uyarıları (ışık, kasis, yaya geçidi yalnız yakından)
   if (HB.on && map.getZoom() >= 13) {
     const b = map.getBounds().pad(0.2), z = map.getZoom(); let n = 0;
-    // araç neredeyse orası değil, ekranda görünen yer: bellekteki karolardan ekrana düşen uyarı ve tabelalar
+    // araç neredeyse orası değil, ekranda görünen yer: bellekteki karolardan ekrana düşen uyarılar (yön tabelaları haritada işaret olarak çizilmez, dönüş kartında çıkar)
     const raw = [];
     for (const t of HB.tiles.values()) {
       for (const a of t.u) if (b.contains([a.lat, a.lon])) raw.push(a);
-      for (const g of t.l || []) if (b.contains([g.lat, g.lon])) raw.push(hTabela(g));
     }
     for (const a of hUyar(raw)) {
       const small = /^(isik|kasis|yaya)$/.test(a.t);
@@ -1829,7 +1828,7 @@ function drawOsm(force) {
       if (a.t === "hizsin") continue; // otomatik hız levhaları yeterli
       if ((a.t === "isik" && !set.sig) || (a.t === "kasis" && !set.bump)) continue;
       if (!b.contains([a.lat, a.lon])) continue;
-      if (nav && (!onRoute(a.lat, a.lon, a.dir, ROUTE_TOL_USER) || (a.hl && !onRoute(a.hl[0], a.hl[1], null, 25)))) continue;
+      if (nav && (!rotadaki(a) || (a.hl && !onRoute(a.hl[0], a.hl[1], null, 25)))) continue;
       if (++n > 400) break;
       want.add(a.id); if (osmMk.has(a.id)) continue;
       const mk = L.marker([a.lat, a.lon], { icon: pinIcon(icOf(a)), keyboard: false }).addTo(lyOsm);
@@ -2154,6 +2153,21 @@ function onRoute(lat, lon, dir, tol) {
   if (v == null) { const p = projRoute(lat, lon, 0, nav.coords.length); v = !!p && p.d <= tol && (dir == null || Math.abs(adiff(p.bb, dir)) <= 65); nav.near.set(k, v); }
   return v;
 }
+/* Haritamızın ışık, yaya geçidi, kasis gibi uyarıları bir yolun noktasına bağlıdır: rotada sayılması için
+   bağlı olduğu yol, rotanın orada üzerinden gittiği yol olmalı. Kesişen yolun ya da karşı şeridin ışığı 20 m yakında diye alınmaz.
+   Radar ve kameralarda eski (geniş) kural sürer. p: projRoute sonucu. */
+function kendiYolumda(a, p) {
+  const src = a.src, ty = T[a.t]; if (!src || src.d == null || !ty || ty.cam || a.t === "yon") return true;
+  const k = "y" + src.id + ":" + Math.round(p.s); let v = nav.near.get(k); if (v != null) return v;
+  const W = nodeWays.get(src.d); if (!W) return p.d <= ROUTE_TOL_OSM; // yolu henüz yüklenmedi: sonra yeniden bakılır
+  let uy = false; // noktadan geçen bir yol, rotanın buradaki yönüne uyuyor mu
+  for (const wi of W) { const w = ways[wi]; w.n.forEach((id, i) => { if (id !== src.d) return; for (const j of [i - 1, i]) { const q = w.g[j], r = w.g[j + 1]; if (!q || !r) continue; const f = Math.abs(adiff(p.bb, brg(q[0], q[1], r[0], r[1]))); if (Math.min(f, 180 - f) <= 40) uy = true; } }); }
+  if (!uy) v = false;
+  else if (p.d <= 4) v = true;
+  else { const q = routePt(p.s), w = wayAt(q.lat, q.lon, p.bb, 12); v = w ? W.some(wi => ways[wi].id === w.id) : p.d <= ROUTE_TOL_OSM; }
+  nav.near.set(k, v); return v;
+}
+const rotadaki = a => onRoute(a.lat, a.lon, a.dir, ROUTE_TOL_USER) && (!a.src || a.src.d == null || kendiYolumda(a, projRoute(a.lat, a.lon, 0, nav.coords.length)));
 function segAt(s) { let lo = 0, hi = nav.cum.length - 1; while (lo < hi - 1) { const m = (lo + hi) >> 1; if (nav.cum[m] <= s) lo = m; else hi = m; } return lo; }
 function navUpdate(f) {
   if (!nav) return;
@@ -2339,6 +2353,7 @@ function routeAhead(f) {
     if (dist(f.lat, f.lon, c.lat, c.lon) > rg + 50) continue;
     const p = projRoute(c.lat, c.lon, i0, segAt(s0 + rg) + 2);
     if (!p || p.d > (c.p || c.hb ? ROUTE_TOL_USER : ROUTE_TOL_OSM)) continue;
+    if (c.hb && !kendiYolumda(c, p)) continue;
     const d = p.s - s0; if (d < -5 || d > rg) continue;
     if (c.dir != null && Math.abs(adiff(p.bb, c.dir)) > 65) continue;
     list.push({ c, d: Math.max(0, d), ty });
@@ -2877,7 +2892,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.84"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.85"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 edIkYukle().then(edMotorYukle);
 
@@ -2892,5 +2907,5 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   let reloaded = false, hadCtl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadCtl && !reloaded) { reloaded = true; location.reload(); } });
 }
-window.YR = { hIn, hSeritte, hGecis, loadArea, get ways() { return ways; }, get wayCenter() { return wayCenter; }, sonKisim, otoOner, yereGit, get hedefYer() { return hedefYer; }, get araD() { return ARA.d; }, araYap, araYukle, get edIk() { return edIk; }, drawOsm, get ED() { return ED; }, T, IC, icOf, vbuf, limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; }, get hb() { return HB; }, hMeta, get ways() { return ways; }, candidates, aheadList, loadArea }; // test için
+window.YR = { kendiYolumda, onRoute, projRoute, osmMk, get nodeWays() { return nodeWays; }, hIn, hSeritte, hGecis, loadArea, get ways() { return ways; }, get wayCenter() { return wayCenter; }, sonKisim, otoOner, yereGit, get hedefYer() { return hedefYer; }, get araD() { return ARA.d; }, araYap, araYukle, get edIk() { return edIk; }, drawOsm, get ED() { return ED; }, T, IC, icOf, vbuf, limSigns: () => limSigns, userLim: () => userLim, map, get corr() { return corr; }, get disp() { return disp; }, showArrive, provCheck, get prov() { return prov; }, get zp() { return [map.getZoom(), map.getPitch(), Math.round(map.getBearing())]; }, onFix, ingest, routeTo, get nav() { return nav; }, get points() { return points; }, get view() { return posView; }, get match() { return curMatch; }, get hb() { return HB; }, hMeta, get ways() { return ways; }, candidates, aheadList, loadArea }; // test için
 }
