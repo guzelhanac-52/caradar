@@ -232,7 +232,7 @@ function icOf(c) {
 const userTypes = () => Object.keys(BT).filter(t => t !== "hizsin").concat(ctypes.filter(c => c && T[c.id]).map(c => c.id));
 
 /* ---------- durum ---------- */
-const DEF_SET = { poi: true, vmode: "rec", voice: "", rate: 1.02, limsg: true, theme: "auto", tol: 6, osm: true, sig: true, sigV: true, vsess: "solo", bump: true, lanes: true, prov: true, sound: false, simV: 100, up: "hdg", tilt: false };
+const DEF_SET = { poi: true, vmode: "rec", voice: "", rate: 1.02, limsg: true, theme: "auto", tol: 6, osm: true, sig: true, sigV: true, sinyal: true, vsess: "solo", bump: true, lanes: true, prov: true, sound: false, simV: 100, up: "hdg", tilt: false };
 let set = Object.assign({}, DEF_SET, store.get("set", {}));
 // haritadaki trafik ışıkları: ayar açıksa 150 m kala sesli
 function applySigV() { T.isik = Object.assign({}, OSMT.isik, { say: set.sigV ? [150] : [] }); }
@@ -1513,6 +1513,25 @@ function beep() {
     o.start(t); o.stop(t + .35); vEnd = Math.max(vEnd, t + .4); releaseAudio();
   } catch (e) { }
 }
+// Sinyal sesi: araçtaki röle gibi "tık – tık". Okun yanıp sönmesiyle aynı anda: yanınca tık, sönünce daha kalın tık.
+let sinBuf = null;
+function sinyalBuf() { // kısa, sönen iki tık (hazır ses dosyası gerekmez)
+  const sr = audio.sampleRate, yap = (tiz, govde) => {
+    const n = Math.round(sr * 0.05), b = audio.createBuffer(1, n, sr), x = b.getChannelData(0); let en = 0;
+    for (let i = 0; i < n; i++) { const t = i / sr; x[i] = Math.sin(2 * Math.PI * tiz * t) * Math.exp(-t / 0.0028) + 0.55 * Math.sin(2 * Math.PI * tiz * 1.73 * t) * Math.exp(-t / 0.0016) + 0.5 * Math.sin(2 * Math.PI * govde * t) * Math.exp(-t / 0.009); en = Math.max(en, Math.abs(x[i])); }
+    for (let i = 0; i < n; i++) x[i] /= en; return b;
+  };
+  return sinBuf = [yap(2600, 420), yap(1900, 310)];
+}
+function sinyalTik() {
+  if (!set.sound || !set.sinyal || $("sigArrow").hidden || !audio) return;
+  if (audio.state !== "running") { audio.resume().catch(() => { }); return; }
+  try {
+    const B = sinBuf || sinyalBuf(), t = audio.currentTime + 0.01, konus = t < vEnd || ("speechSynthesis" in window && speechSynthesis.speaking);
+    B.forEach((b, i) => { const s = audio.createBufferSource(), g = audio.createGain(); s.buffer = b; g.gain.value = (konus ? 0.12 : 0.4) * (i ? 0.8 : 1); s.connect(g); g.connect(audio.destination); s.start(t + i * 0.385); }); // 0,7 sn'nin %55'i (sigBlink)
+  } catch (e) { }
+}
+for (const o of ["animationstart", "animationiteration"]) $("sigArrow").addEventListener(o, sinyalTik);
 // "mix": müzik durmaz (iPhone yan tuşu sessizdeyse uyarılar da duyulmaz); "solo": sessiz modda da konuşur (müzik durur)
 function setSession() { const t = set.vsess === "solo" ? "playback" : "transient"; try { if (navigator.audioSession && navigator.audioSession.type !== t) navigator.audioSession.type = t; } catch (e) { } }
 // Konuşma bitince ses oturumu bırakılır (müzik uygulaması tam sesine döner)
@@ -2494,7 +2513,7 @@ function openMenu() {
   $("sysVoice").hidden = set.vmode === "rec";
   for (const b of $("segRate").children) b.setAttribute("aria-pressed", Math.abs(+b.dataset.v - (set.rate || 1.02)) < 0.01);
   fillVoices();
-  $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oSigV").checked = set.sigV; $("oBump").checked = set.bump; $("oPoi").checked = set.poi !== false; $("oLimsg").checked = set.limsg; $("oLanes").checked = set.lanes; $("oProv").checked = set.prov;
+  $("oOsm").checked = set.osm; $("oSig").checked = set.sig; $("oSigV").checked = set.sigV; $("oSinyal").checked = set.sinyal; $("oBump").checked = set.bump; $("oPoi").checked = set.poi !== false; $("oLimsg").checked = set.limsg; $("oLanes").checked = set.lanes; $("oProv").checked = set.prov;
   if (!$("osmInfo").textContent) $("osmInfo").textContent = osmNodes.length ? `Kayıtlı OSM noktası: ${osmNodes.length}. Yol verisi konum gelince indirilir.` : "Harita verisi konum gelince indirilir.";
   $("sMenu").hidden = false;
 }
@@ -2518,6 +2537,7 @@ $("segVmode").onclick = e => { const b = e.target.closest("button"); if (!b) ret
 $("segUp").onclick = e => { const b = e.target.closest("button"); if (!b) return; set.up = b.dataset.v; saveSet(); applyUp(); if (follow && posView) followTo(posView); openMenu(); };
 
 $("oProv").onchange = e => { set.prov = e.target.checked; saveSet(); };
+$("oSinyal").onchange = e => { set.sinyal = e.target.checked; saveSet(); };
 $("oSigV").onchange = e => { set.sigV = e.target.checked; saveSet(); buildTypes(); };
 for (const [id, k] of [["oOsm", "osm"], ["oSig", "sig"], ["oBump", "bump"], ["oPoi", "poi"], ["oLanes", "lanes"], ["oLimsg", "limsg"]]) $(id).onchange = e => { set[k] = e.target.checked; saveSet(); lyOsm.clearLayers(); osmMk.clear(); drawOsm(true); };
 $("simGo").onclick = () => { $("sMenu").hidden = true; beginSimDraw(); };
@@ -2857,7 +2877,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.83"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.84"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 edIkYukle().then(edMotorYukle);
 
