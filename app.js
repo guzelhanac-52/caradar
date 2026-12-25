@@ -1699,6 +1699,8 @@ function setFollow(v) { if (!v) camEnd(); follow = v; $("fabCenter").hidden = v;
 
 /* ---------- HUD ---------- */
 let lastHud = "", shownLim = null;
+// simgesi kendini anlatan uyarıların altına ad yazılmaz (radar, polis, kaza bölgesi gibi olanlarda yazılır)
+const ADSIZ = /^(isik|isikU|yaya|kasis|osmbump|okul|limsg|hizsin|pts|cukur|viraj|bariyer)$/;
 // Kartları yalnız gerçekten değişince yeniden kur; sadece mesafe değiştiyse yalnız yazıyı güncelle (resimler yeniden yüklenip yanıp sönmesin)
 const DRE = /<div class="(d|big-d|man-d|man-eta)">([^<]*)<\/div>/g;
 function setHud(html) {
@@ -1749,7 +1751,7 @@ function renderHud(f, R, items) {
     const big = !n ? " wbig" : "", c = it.c;
     if (c.t === "yon" && c.p && c.p.sign && !it.ty.custom) return `<div class="card ws wsg${big}">${signSvg(c.p.sign)}</div>`;
     const lm = c.lim && !/^(avg|radar$|seyyar$|limsg$|hizsin$)/.test(c.t) ? `<div class="big-lim">${c.lim}</div>` : "";
-    return `<div class="card ws${big}"><div class="wic">${icOf(c)}${lm}</div><b>${wName(it)}</b></div>`;
+    return `<div class="card ws${big}"><div class="wic">${icOf(c)}${lm}</div>${ADSIZ.test(c.t) && !it.ty.custom ? "" : `<b>${wName(it)}</b>`}</div>`;
   }).join("");
   if (ws) html += `<div class="card wrow">${ws}</div>`;
   if (!nav && set.lanes && R && R.tl) html += `<div class="card lanes" aria-label="Şeritler">${R.tl.split("|").slice(0, 7).map(t => `<div class="lane">${arrow(t)}</div>`).join("")}</div>`;
@@ -2855,7 +2857,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.81"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.82"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 edIkYukle().then(edMotorYukle);
 
