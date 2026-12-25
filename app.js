@@ -1736,28 +1736,23 @@ function renderHud(f, R, items) {
     $("roadSub").textContent = [R.lanes ? R.lanes + " şerit" : R.total ? R.total + " şerit" : "", R.ow ? "tek yön" : "", R.tunnel ? "tünel" : "", R.bridge ? "köprü" : ""].filter(Boolean).join(" · ");
   } else { $("road").textContent = ways.length ? "Yol eşleşmedi" : "Konum alındı"; $("roadSub").textContent = ""; }
 
-  const nc = navCard(); // önce: dönüş kartı kendi tabelanı seçsin
+  const nc = navCard(R); // önce: dönüş kartı kendi tabelanı seçsin
   let top = items.filter(i => i.c.t !== "isik" || i.d < 200);
   if (!nav) top = top.filter(i => i.c.t === "limsg" || i.c.t === "hizsin"); // normal modda üstte yalnız hız sınırı levhaları
   const usg = nav && nav.next && nav.next._us; if (usg) top = top.filter(i => !(i.c.p && i.c.p.id === usg.id)); // dönüş kartında zaten gösteriliyor
-  // yaklaşılan ilk tabela/uyarı büyür
   let html = nc + provCard();
-  // Uyarılar: üstte tabela, altında adı, onun altında mesafe; kutu/çerçeve yok. Yaklaşılan ilki büyük.
+  // Uyarılar: en çok iki tane. Sıradaki üstte ve büyük, sonraki onun altında küçük; kalan mesafe yazılmaz.
   const wName = it => esc((it.ty.kisa || it.ty.ad).replace(/ \(OSM\)$/, ""));
-  const bg = top[0] && top[0].ty.hot && top[0].d < top[0].ty.hot ? top[0] : null;
-  let ws = "";
-  if (bg && bg.c.t === "yon" && bg.c.p && bg.c.p.sign && !bg.ty.custom) {
-    ws += `<div class="card ws wbig wsg">${signSvg(bg.c.p.sign)}<div class="big-d">${fmtW(bg.d)}</div></div>`;
-  } else if (bg) {
-    ws += `<div class="card ws wbig"><div class="wic">${icOf(bg.c)}${bg.c.lim && !/^(avg|radar$|seyyar$|limsg$|hizsin$)/.test(bg.c.t) ? `<div class="big-lim">${bg.c.lim}</div>` : ""}</div><b>${wName(bg)}</b><div class="big-d">${fmtW(bg.d)}</div></div>`;
-  }
-  top = bg ? top.slice(1, nav ? 2 : 3) : top.slice(0, nav ? 2 : 3);
-  ws += top.map(it => `<div class="card ws"><div class="wic">${icOf(it.c)}</div><b>${wName(it)}</b><div class="d">${fmtW(it.d)}</div></div>`).join("");
+  let iki = top.slice(0, 2);
+  if (iki.length === 2 && !iki.some(i => i.ty.cam)) { const k = top.find(i => i.ty.cam); if (k) iki = [iki[0], k]; } // radar, ışık ve kasis kalabalığında kaybolmasın
+  const ws = iki.map((it, n) => {
+    const big = !n ? " wbig" : "", c = it.c;
+    if (c.t === "yon" && c.p && c.p.sign && !it.ty.custom) return `<div class="card ws wsg${big}">${signSvg(c.p.sign)}</div>`;
+    const lm = c.lim && !/^(avg|radar$|seyyar$|limsg$|hizsin$)/.test(c.t) ? `<div class="big-lim">${c.lim}</div>` : "";
+    return `<div class="card ws${big}"><div class="wic">${icOf(c)}${lm}</div><b>${wName(it)}</b></div>`;
+  }).join("");
   if (ws) html += `<div class="card wrow">${ws}</div>`;
-  // Rotadayken önümüzdeki kavşağın şeritleri: gidilecek şeritler parlak, diğerleri soluk
-  const nl = set.lanes && nav && nav.offN === 0 && nav.lanes && nav.lanes.find(x => x.s - nav.s > -5 && x.s - nav.s < Math.max(350, f.spd * 18));
-  if (nl) html += `<div class="card lanes" aria-label="Şeritler">${nl.l.slice(0, 8).map(l => `<div class="lane ${l.ok ? "ok" : "no"}">${arrow(l.t)}</div>`).join("")}</div>`;
-  else if (set.lanes && R && R.tl) html += `<div class="card lanes" aria-label="Şeritler">${R.tl.split("|").slice(0, 7).map(t => `<div class="lane">${arrow(t)}</div>`).join("")}</div>`;
+  if (!nav && set.lanes && R && R.tl) html += `<div class="card lanes" aria-label="Şeritler">${R.tl.split("|").slice(0, 7).map(t => `<div class="lane">${arrow(t)}</div>`).join("")}</div>`;
   setHud(html);
 }
 const laneTok = i => ({ straight: "through", uturn: "reverse", none: "through" }[i] || String(i).replace(" ", "_"));
@@ -2180,12 +2175,51 @@ function sigUpdate(st, f) {
   }
   el.hidden = !side; if (side) el.classList.toggle("r", side === "r");
 }
-function navCard() {
+/* ---------- hangi şeritten gidilecek ----------
+   1) Yol verisinde şerit okları varsa (OSRM) onlar. 2) Yoksa yolun şerit sayısı (editörde "Şerit sayısı") ile dönüşün yönü:
+   sağa dönüş/çıkış en sağdan, sola ve U dönüşü en soldan; çatalda gidilecek kolun şerit sayısı kadar.
+   Şerit sayısı bilinmiyorsa hiçbir şey gösterilmez (uydurulmaz). */
+const hizliYol = R => !!R && (/^(motorway|trunk)/.test(R.hw || "") || R.lim >= 90);
+const donusMenzil = R => hizliYol(R) ? 1000 : 500; // tabela ve şeritler dönüşe bu kadar kala çıkar
+function yonSerit(s, geri) { // rotanın s noktasında gidiş yönündeki şerit sayısı; yazmıyorsa aynı yolun yakın parçasına bakılır
+  let ad = null;
+  for (let x = 0; x <= geri; x += 40) {
+    if (s - x < 0) break;
+    const p = routePt(s - x), w = wayAt(p.lat, p.lon, p.hdg, 12); if (!w) continue;
+    const t = w.t, k = (t.ref || "") + "|" + (t.name || "") + "|" + t.highway; if (ad == null) ad = k; else if (k !== ad) break;
+    const n = +t.lanes || 0; if (!n) continue;
+    return t.oneway === "yes" || t.oneway === "-1" || t.junction === "roundabout" ? n : Math.floor(n / 2);
+  }
+  return 0;
+}
+function seritTahmin(st) {
+  if (st._sr) return st._sr;
+  const m = st.mod || "", rb = /^(roundabout|rotary)/.test(st.type); let yon = /left|uturn/.test(m) ? -1 : /right/.test(m) ? 1 : 0, ok = m || "straight";
+  if (rb) {
+    const nx = nav.steps[nav.steps.indexOf(st) + 1], cik = nx && /exit/.test(nx.type) ? nx.s : st.s + 40;
+    const a = routePt(Math.max(0, st.s - 30)), b = routePt(Math.max(0, st.s - 5)), c = routePt(Math.min(nav.total, cik + 10)), d = routePt(Math.min(nav.total, cik + 40));
+    const df = adiff(brg(a.lat, a.lon, b.lat, b.lon), brg(c.lat, c.lon, d.lat, d.lon));
+    yon = Math.abs(df) > 150 ? -1 : df > 35 ? 1 : df < -35 ? -1 : 0; ok = Math.abs(df) > 150 ? "uturn" : yon > 0 ? "right" : yon < 0 ? "left" : "straight";
+  } else if (!yon) return null;
+  const n = Math.min(8, yonSerit(st.s - 25, 400)); if (n < 2) return null;
+  let k = 1;
+  if (rb && !yon) k = n > 2 ? n - 1 : n; // göbekte düz: en sol şerit dönüş içindir
+  else if (/fork|ramp/.test(st.type)) k = Math.max(1, Math.min(n - 1, yonSerit(Math.min(nav.total, st.s + 45), 0) || 1));
+  const L = []; for (let i = 0; i < n; i++) { const iyi = yon < 0 ? i < k : i >= n - k; L.push({ ok: iyi, t: iyi ? laneTok(ok) : "through" }); }
+  return st._sr = L;
+}
+function seritSatir(st, d, R) {
+  if (!set.lanes || nav.offN) return "";
+  const mz = donusMenzil(R), g = nav.lanes && nav.lanes.find(x => x.s - nav.s > -5 && x.s - nav.s < mz);
+  const L = g ? g.l.slice(0, 8) : d <= mz && st.type !== "arrive" ? seritTahmin(st) : null; if (!L) return "";
+  return `<div class="man-ln" role="img" aria-label="${L.length} şerit; soldan ${L.map((l, i) => l.ok ? i + 1 : 0).filter(Boolean).join(", ")}. şerit uygun">${L.map(l => `<div class="ln ${l.ok ? "ok" : "no"}">${arrow(l.t)}</div>`).join("")}</div>`;
+}
+function navCard(R) {
   if (!nav) return "";
   if (nav.offN > 0 && nav.off > 45) return `<div class="card man"><div class="man-ic">${IC.kaza}</div><div><div class="man-d">Rota dışı</div><div class="man-t">${navBusy ? "Yeni rota hesaplanıyor…" : "Rotaya dönülüyor…"}</div></div></div>`;
   const st = nav.next; if (!st) return "";
   const d = st.s - nav.s, road = st.type === "arrive" ? "" : (st.ref && st.name ? st.ref + " · " + st.name : st.name || st.ref);
-  return `<div class="card man"><div class="man-ic">${stepIcon(st)}</div><div><div class="man-d">${fmtW(d)}</div><div class="man-t">${esc(st.type === "arrive" ? "Hedefe varış" : stepText(st))}${road ? `<small>${esc(road)}</small>` : ""}</div>${(() => { const u = st.type !== "arrive" && userSignFor(st); return u ? `<div class="tsign usr">${signSvg(u.sign)}</div>` : dstSign(st); })()}</div></div>`;
+  return `<div class="card man"><div class="man-ic">${stepIcon(st)}</div><div><div class="man-d">${fmtW(d)}</div><div class="man-t">${esc(st.type === "arrive" ? "Hedefe varış" : stepText(st))}${road ? `<small>${esc(road)}</small>` : ""}</div>${(() => { if (st.type === "arrive" || !(st._yk = st._yk || d <= donusMenzil(R))) return ""; const u = userSignFor(st); return u ? `<div class="tsign usr">${signSvg(u.sign)}</div>` : dstSign(st); })()}</div>${seritSatir(st, d, R)}</div>`;
 }
 // Varınca üstte "Varış yerine ulaştınız" kartı; Tamam'a basılmazsa 15 sn sonra kendiliğinden kapanır
 let arriveT = null;
@@ -2821,7 +2855,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", 
 /* ---------- başlangıç ---------- */
 drawUser(); drawOsm(true);
 // Açılış ekranı yok: uygulama açılınca harita gelir, konum hemen istenir. Ses ilk dokunuşta açılır.
-const VERSION = "v0.80"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
+const VERSION = "v0.81"; // her yüklemede bir artar; son sürümde ekranda gösterilmeyecek
 fixIosGap();
 edIkYukle().then(edMotorYukle);
 
